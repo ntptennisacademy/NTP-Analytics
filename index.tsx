@@ -4,6 +4,15 @@ import ReactDOM from 'react-dom/client';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles.css';
 import App from './App';
+import { PwaInstallProvider } from './pwaInstall';
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Installation remains optional if a browser blocks service workers.
+    });
+  });
+}
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -13,6 +22,8 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <PwaInstallProvider>
+      <App />
+    </PwaInstallProvider>
   </React.StrictMode>
 );

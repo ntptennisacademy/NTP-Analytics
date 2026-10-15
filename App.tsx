@@ -17,6 +17,7 @@ import { ResetPasswordView } from './views/ResetPasswordView';
 import MembershipView from './views/MembershipView';
 import { FREE_MEMBERSHIP, hasMemberAccess, loadMembership } from './membership';
 import MembershipPrompt from './components/MembershipPrompt';
+import { usePwaInstall } from './pwaInstall';
 
 interface MemberPromptState {
   title: string;
@@ -57,6 +58,11 @@ const App: React.FC = () => {
   const operations = React.useRef<Array<{ key: string; run: () => Promise<void> }>>([]);
   const flushing = React.useRef(false);
   const membershipActive = hasMemberAccess(membership);
+  const { isInstalled: isAppInstalled, openInstallPrompt, setAutomaticPromptEnabled } = usePwaInstall();
+
+  React.useEffect(() => {
+    setAutomaticPromptEnabled(access === 'ready');
+  }, [access, setAutomaticPromptEnabled]);
 
   React.useEffect(() => {
     if (!supabase) return;
@@ -492,6 +498,8 @@ const App: React.FC = () => {
           email={sessionUser.email || 'Signed-in account'}
           onMembershipChange={handleMembershipChange}
           onSignOut={signOut}
+          isAppInstalled={isAppInstalled}
+          onInstallApp={openInstallPrompt}
           onBack={accountReturnTab ? leaveAccount : undefined}
         />
       </Layout>

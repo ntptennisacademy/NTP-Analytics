@@ -21,6 +21,8 @@ interface MembershipViewProps {
   email: string;
   onMembershipChange: (membership: Membership) => void;
   onSignOut: () => void;
+  isAppInstalled: boolean;
+  onInstallApp: () => void;
   onBack?: () => void;
 }
 
@@ -40,7 +42,15 @@ const FeatureRow: React.FC<{ label: string; free: string; member: string }> = ({
   </div>
 );
 
-const MembershipView: React.FC<MembershipViewProps> = ({ membership, email, onMembershipChange, onSignOut, onBack }) => {
+const MembershipView: React.FC<MembershipViewProps> = ({
+  membership,
+  email,
+  onMembershipChange,
+  onSignOut,
+  isAppInstalled,
+  onInstallApp,
+  onBack,
+}) => {
   const [checkout, setCheckout] = React.useState<DemoCheckout | null>(null);
   const [billingInterval, setBillingInterval] = React.useState<BillingInterval>('year');
   const [busy, setBusy] = React.useState(false);
@@ -534,6 +544,28 @@ const MembershipView: React.FC<MembershipViewProps> = ({ membership, email, onMe
 
         {notice && <p role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-center text-sm font-semibold text-emerald-700">{notice}</p>}
         {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-center text-sm font-semibold text-red-600">{error}</p>}
+
+        <Card className="bg-white p-2">
+          <button
+            type="button"
+            onClick={onInstallApp}
+            disabled={isAppInstalled}
+            className="flex min-h-16 w-full items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-blue-50 disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${isAppInstalled ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-primary'}`}>
+              <i className={`fa-solid ${isAppInstalled ? 'fa-check' : 'fa-mobile-screen-button'}`} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-black text-black">Install app</span>
+              <span className="mt-0.5 block text-xs leading-5 text-iosGray">
+                {isAppInstalled ? 'NTP Analytics is installed on this device.' : 'Add NTP Analytics to this device for faster access.'}
+              </span>
+            </span>
+            <span className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-wider ${isAppInstalled ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-primary'}`}>
+              {isAppInstalled ? 'Installed' : 'Add'}
+            </span>
+          </button>
+        </Card>
 
         <Card className="bg-white p-2">
           <button type="button" onClick={onSignOut}
