@@ -96,13 +96,68 @@ each coach sign in and import browser data, then switch the site to Vercel. Do
 not remove the old site until those imports are confirmed. If a user already has
 a JSON backup, they can import it from Vercel instead.
 
-## Vercel
+## Cloudflare Pages (recommended) or Vercel
 
-Import the repository as a Vite project. Build command: `npm run build`; output
-directory: `dist`. Set the same two `VITE_` variables in Vercel for every
-deployment environment. No server-side secret is needed. This app currently has
-no client-side routes requiring a Vercel rewrite.
+Import the repository as a React/Vite project. For Cloudflare Pages use build
+command `npm run build`, output directory `dist`, and Node `22.23.2` (also pinned
+in `.node-version`). Set `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` for production and preview builds. The same build
+settings work on Vercel. No hosting-provider server function or server-side
+secret is needed; privileged operations stay in Supabase Edge Functions.
+
+Cloudflare Pages automatically treats this build as a single-page application.
+`public/_headers` adds the production CSP, anti-clickjacking, referrer and browser
+permissions policies. Tailwind and Font Awesome are bundled locally so the app
+does not execute third-party CDN code at runtime.
+
+After changing the public origin, update both the Supabase Auth Site URL/redirect
+allowlist and the `ANALYTICS_APP_URL` Edge Function secret. The latter controls
+the Billplz return URL and the allowed browser origin for SSO redemption.
 
 When Analytics later moves to its own Supabase project, migrate only the
 `analytics_*` tables and relevant Auth users. Project Auth identities, tokens,
 and configuration do not move simply by changing the project URL.
+
+## Membership and Billplz
+
+The checkout supports explicit `demo`, `sandbox`, and `production` modes. If
+`BILLPLZ_MODE` is absent or invalid, checkout fails closed instead of silently
+granting demo membership.
+
+The free/member rules are:
+
+| Feature | Free | Member |
+| --- | --- | --- |
+| Saved player profiles | 1 | Unlimited |
+| New match format | 1 set | All formats |
+| Match recording and statistics | Included | Included |
+| PDF/DOC match export | Locked | Included |
+
+`supabase/membership_demo.sql` creates owner-readable subscription/payment tables
+and database triggers for the player and match-format limits. The
+`billplz-membership` Edge Function owns all membership writes; the browser cannot
+mark itself as paid. `billplz-webhook` is prepared for the live callback and
+verifies Billplz's HMAC-SHA256 X Signature before granting access.
+
+`supabase/security_hardening.sql` backfills and automatically creates free
+subscription rows, treats a missing membership as free, serializes the one-player
+limit, and stores one-time hashes for Superapp SSO handoffs. Keep Supabase Auth's
+leaked-password protection enabled in **Authentication > Settings > Password
+Security**.
+
+To connect a Billplz Sandbox account later, configure these as **Supabase Edge
+Function secrets**, never as `VITE_` values:
+
+```text
+BILLPLZ_MODE=sandbox
+BILLPLZ_SECRET_KEY=<sandbox secret key>
+BILLPLZ_COLLECTION_ID=<sandbox collection id>
+BILLPLZ_X_SIGNATURE_KEY=<sandbox X Signature key>
+ANALYTICS_APP_URL=<deployed Analytics origin>
+```
+
+Then deploy both Edge Functions. Keep JWT verification enabled for
+`billplz-membership`; the public `billplz-webhook` must have platform JWT
+verification disabled because Billplz cannot send a Supabase user token. Its
+code performs the required X Signature verification instead. Production uses
+the same setup with `BILLPLZ_MODE=production` and production credentials.

@@ -1,6 +1,6 @@
 import React from 'react';
 import Layout from './components/Layout';
-import { Tab, Player, Match, MatchConfig, Point } from './types';
+import { Tab, Player, Match, MatchConfig, Point, Membership } from './types';
 import MatchesView from './views/MatchesView';
 import PlayersView from './views/PlayersView';
 import SetupView from './views/SetupView';
@@ -14,6 +14,15 @@ import type { User } from '@supabase/supabase-js';
 import { consumeSsoHandoff, hasSsoHandoff } from './ssoHandoff';
 import { arrivedForPasswordReset } from './passwordReset';
 import { ResetPasswordView } from './views/ResetPasswordView';
+import MembershipView from './views/MembershipView';
+import { FREE_MEMBERSHIP, hasMemberAccess, loadMembership } from './membership';
+import MembershipPrompt from './components/MembershipPrompt';
+
+interface MemberPromptState {
+  title: string;
+  description: string;
+  icon?: string;
+}
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = React.useState<Tab>(Tab.Matches);
@@ -21,12 +30,16 @@ const App: React.FC = () => {
   const [matches, setMatches] = React.useState<Match[]>([]);
   const matchesRef = React.useRef<Match[]>([]);
   const [isSettingUp, setIsSettingUp] = React.useState(false);
+  const [setupMatchType, setSetupMatchType] = React.useState<'Singles' | 'Doubles'>('Singles');
   const [isAddingPlayer, setIsAddingPlayer] = React.useState(false);
   const [editingPlayer, setEditingPlayer] = React.useState<Player | null>(null);
   const [activeMatchConfig, setActiveMatchConfig] = React.useState<MatchConfig | null>(null);
   const [activeMatchId, setActiveMatchId] = React.useState<string | null>(null);
   const [viewingMatch, setViewingMatch] = React.useState<Match | null>(null);
   const [editingSettingsMatch, setEditingSettingsMatch] = React.useState<Match | null>(null);
+  const [membership, setMembership] = React.useState<Membership>(FREE_MEMBERSHIP);
+  const [memberPrompt, setMemberPrompt] = React.useState<MemberPromptState | null>(null);
+  const [accountReturnTab, setAccountReturnTab] = React.useState<Tab | null>(null);
 
   const [sessionUser, setSessionUser] = React.useState<User | null>(null);
   const [access, setAccess] = React.useState<'checking' | 'signedOut' | 'ready' | 'error'>('checking');
@@ -43,6 +56,7 @@ const App: React.FC = () => {
   const [pendingWrites, setPendingWrites] = React.useState(0);
   const operations = React.useRef<Array<{ key: string; run: () => Promise<void> }>>([]);
   const flushing = React.useRef(false);
+  const membershipActive = hasMemberAccess(membership);
 
   React.useEffect(() => {
     if (!supabase) return;
@@ -76,12 +90,29 @@ const App: React.FC = () => {
         if (userError) throw userError;
         const user = userData.user;
         if (!user) throw new Error('Could not verify your account.');
-        const workspace = await loadWorkspace(user.id);
+        const [workspace, loadedMembership] = await Promise.all([
+          loadWorkspace(user.id),
+          loadMembership(user.id),
+        ]);
+        let currentMembership = loadedMembership;
+        const returnUrl = new URL(window.location.href);
+        if (returnUrl.searchParams.get('membership') === 'return') {
+          // Billplz redirects and server callbacks are independent, so the
+          // browser can arrive a moment before the signed callback is saved.
+          for (let attempt = 0; attempt < 8 && !hasMemberAccess(currentMembership); attempt += 1) {
+            await new Promise(resolve => window.setTimeout(resolve, 1000));
+            if (!active) return;
+            currentMembership = await loadMembership(user.id);
+          }
+          returnUrl.searchParams.delete('membership');
+          window.history.replaceState({}, '', `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`);
+        }
         if (!active) return;
         setSessionUser(user);
         setPlayers(workspace.players);
         matchesRef.current = workspace.matches;
         setMatches(workspace.matches);
+        setMembership(currentMembership);
         setAccess('ready');
       } catch (error) {
         if (active) {
@@ -95,6 +126,7 @@ const App: React.FC = () => {
       // Second signal, in case the fragment was consumed before we read it.
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       if (event === 'SIGNED_OUT') {
+        setMembership(FREE_MEMBERSHIP);
         // Keep Supabase calls outside the auth callback.
         window.setTimeout(() => setRefreshKey(value => value + 1), 0);
       }
@@ -146,6 +178,9 @@ const App: React.FC = () => {
   };
 
   const handleStartMatch = (config: MatchConfig) => {
+    if (!membershipActive && !config.existingMatchId && config.setsToWin !== 1) {
+      config = { ...config, setsToWin: 1 };
+    }
     if (config.existingMatchId) {
       // Handle saving edited settings for an existing match
       const updatedMatches = matchesRef.current.map(m => {
@@ -182,7 +217,7 @@ const App: React.FC = () => {
       config: config,
       points: [],
       isCompleted: false,
-      finalScore: "0-0 (0-0)",
+      finalScore: getFinalScoreString([], config),
       notes: ""
     };
     
@@ -267,6 +302,30 @@ const App: React.FC = () => {
     }
   };
 
+  const handleAdjustScore = (config: MatchConfig) => {
+    const id = activeMatchId || viewingMatch?.id;
+    if (!id) return;
+
+    const updatedMatches = matchesRef.current.map(match => {
+      if (match.id !== id) return match;
+      const details = getScoreDetails(match.points, config);
+      return {
+        ...match,
+        config,
+        finalScore: getFinalScoreString(match.points, config),
+        isCompleted: details.isMatchOver,
+      };
+    });
+
+    replaceMatches(updatedMatches);
+    const updatedMatch = updatedMatches.find(match => match.id === id);
+    if (updatedMatch && sessionUser) {
+      queueWrite(`match:${updatedMatch.id}`, () => upsertMatch(sessionUser.id, updatedMatch));
+    }
+    if (activeMatchId === id) setActiveMatchConfig(config);
+    if (viewingMatch?.id === id && updatedMatch) setViewingMatch(updatedMatch);
+  };
+
   const handleUpdateNotes = (notes: string) => {
     const id = activeMatchId || viewingMatch?.id;
     if (!id) return;
@@ -285,6 +344,11 @@ const App: React.FC = () => {
   };
 
   const handleSavePlayer = (playerData: Omit<Player, 'id'>) => {
+    const alreadySaved = players.filter(player => player.isSaved).length;
+    const canSavePermanently = membershipActive || Boolean(editingPlayer?.isSaved) || alreadySaved < 1;
+    if (playerData.isSaved && !canSavePermanently) {
+      playerData = { ...playerData, isSaved: false };
+    }
     let updated: Player[];
     if (editingPlayer) {
       updated = players.map(p => p.id === editingPlayer.id ? { ...p, ...playerData } : p);
@@ -325,7 +389,27 @@ const App: React.FC = () => {
   const handleStartNewSetup = () => {
     // Before starting new setup, clear out any transient unsaved players
     setPlayers(prev => prev.filter(p => p.isSaved));
+    setSetupMatchType('Singles');
     setIsSettingUp(true);
+  };
+
+  const openAccountFromPrompt = () => {
+    setAccountReturnTab(activeTab);
+    setMemberPrompt(null);
+    setActiveTab(Tab.Account);
+  };
+
+  const leaveAccount = () => {
+    setActiveTab(accountReturnTab ?? Tab.Matches);
+    setAccountReturnTab(null);
+  };
+
+  const handleMembershipChange = (nextMembership: Membership) => {
+    setMembership(nextMembership);
+    if (accountReturnTab && hasMemberAccess(nextMembership)) {
+      setActiveTab(accountReturnTab);
+      setAccountReturnTab(null);
+    }
   };
 
   const signOut = async () => {
@@ -343,8 +427,18 @@ const App: React.FC = () => {
     </div>
   ) : null;
 
+  const paywallOverlay = memberPrompt ? (
+    <MembershipPrompt
+      title={memberPrompt.title}
+      description={memberPrompt.description}
+      icon={memberPrompt.icon}
+      onClose={() => setMemberPrompt(null)}
+      onViewMembership={openAccountFromPrompt}
+    />
+  ) : null;
+
   if (!supabase) {
-    return <div className="min-h-screen bg-iosBg p-8 flex items-center justify-center text-center">
+    return <div className="flex min-h-[100dvh] items-center justify-center bg-iosBg p-8 text-center">
       <div><h1 className="text-xl font-bold mb-3">NTP Analytics is not configured</h1>
       <p>Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the deployment environment.</p></div>
     </div>;
@@ -360,7 +454,7 @@ const App: React.FC = () => {
 
   if (access === 'checking') {
     return (
-      <div className="min-h-screen bg-[#F2F2F7] flex flex-col items-center justify-center p-4">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#F2F2F7] p-4">
         <div className="w-16 h-16 bg-white rounded-2xl shadow-md flex items-center justify-center mb-4">
           <i className="fa-solid fa-spinner animate-spin text-[#0F5CCE] text-2xl"></i>
         </div>
@@ -370,7 +464,7 @@ const App: React.FC = () => {
   }
 
   if (access === 'error') {
-    return <div className="min-h-screen bg-iosBg p-8 flex flex-col items-center justify-center text-center gap-4">
+    return <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-iosBg p-8 text-center">
       <h1 className="text-xl font-bold">Could not load Analytics</h1>
       <p role="alert" className="text-red-700">{accessError}</p>
       <button className="px-5 py-3 bg-primary text-white rounded-xl" onClick={() => setRefreshKey(value => value + 1)}>Retry</button>
@@ -389,17 +483,39 @@ const App: React.FC = () => {
     );
   }
 
+  if (activeTab === Tab.Account) {
+    return (
+      <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
+        {syncBanner}
+        <MembershipView
+          membership={membership}
+          email={sessionUser.email || 'Signed-in account'}
+          onMembershipChange={handleMembershipChange}
+          onSignOut={signOut}
+          onBack={accountReturnTab ? leaveAccount : undefined}
+        />
+      </Layout>
+    );
+  }
+
   if (isAddingPlayer || editingPlayer) {
     return (
       <>{syncBanner}
       <AddPlayerView 
         playerToEdit={editingPlayer || undefined}
         onSave={handleSavePlayer} 
+        canSavePermanently={membershipActive || Boolean(editingPlayer?.isSaved) || players.filter(player => player.isSaved).length < 1}
+        onUpgrade={() => setMemberPrompt({
+          title: 'Save unlimited player profiles',
+          description: 'Free accounts can save 1 player. Membership lets you keep every player profile and build a long-term match history for each one.',
+          icon: 'fa-users',
+        })}
         onCancel={() => {
           setIsAddingPlayer(false);
           setEditingPlayer(null);
         }} 
       />
+      {paywallOverlay}
       </>
     );
   }
@@ -415,7 +531,16 @@ const App: React.FC = () => {
         onCancel={() => { setIsSettingUp(false); setEditingSettingsMatch(null); }} 
         onAddNewPlayer={() => setIsAddingPlayer(true)}
         initialConfig={editConfig}
+        initialMatchType={setupMatchType}
+        onMatchTypeChange={setSetupMatchType}
+        membershipActive={membershipActive}
+        onUpgrade={() => setMemberPrompt({
+          title: 'Unlock every match format',
+          description: 'Membership unlocks 3-set, 5-set, Pro Set and Fast4 recording while keeping the match setup you have already entered.',
+          icon: 'fa-table-list',
+        })}
       />
+      {paywallOverlay}
       </>
     );
   }
@@ -433,8 +558,16 @@ const App: React.FC = () => {
         onPause={handlePauseMatch}
         onUpdateNotes={handleUpdateNotes}
         onEditSettings={() => setEditingSettingsMatch(viewingMatch)}
+        onAdjustScore={handleAdjustScore}
         isReadOnly={false}
+        membershipActive={membershipActive}
+        onUpgrade={() => setMemberPrompt({
+          title: 'Export professional match reports',
+          description: 'Membership lets you export this match as a PDF or Word report for players, parents and coaches.',
+          icon: 'fa-file-export',
+        })}
       />
+      {paywallOverlay}
       </>
     );
   }
@@ -453,15 +586,24 @@ const App: React.FC = () => {
         onUndo={handleUpdatePoints}
         onUpdateNotes={handleUpdateNotes}
         onEditSettings={() => setEditingSettingsMatch(currentMatch || null)}
+        onAdjustScore={handleAdjustScore}
+        membershipActive={membershipActive}
+        onUpgrade={() => setMemberPrompt({
+          title: 'Export professional match reports',
+          description: 'Membership lets you export this match as a PDF or Word report for players, parents and coaches.',
+          icon: 'fa-file-export',
+        })}
         onCancel={() => { setActiveMatchConfig(null); setActiveTab(Tab.Matches); }} 
       />
+      {paywallOverlay}
       </>
     );
   }
 
   return (
-    <Layout activeTab={activeTab} setActiveTab={setActiveTab} onSignOut={signOut}>
+    <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       {syncBanner}
+      {paywallOverlay}
       {activeTab === Tab.Matches && (
         <MatchesView 
           matches={matches} 
@@ -480,10 +622,17 @@ const App: React.FC = () => {
       )}
       {activeTab === Tab.Players && (
         <PlayersView 
-          players={players} 
+          players={players}
+          matches={matches}
+          membershipActive={membershipActive}
           onAddPlayer={() => setIsAddingPlayer(true)}
           onEditPlayer={(player) => setEditingPlayer(player)}
           onDeletePlayer={handleDeletePlayer}
+          onUpgrade={() => setMemberPrompt({
+            title: 'Unlock player progress',
+            description: 'Membership unlocks progress charts, match-to-match comparisons, strengths and coaching focus areas for every saved player.',
+            icon: 'fa-chart-line',
+          })}
         />
       )}
       {activeTab === Tab.Active && !activeMatchConfig && (

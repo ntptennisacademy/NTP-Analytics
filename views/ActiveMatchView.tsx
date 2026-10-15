@@ -1,8 +1,9 @@
 import React from 'react';
-import { MatchConfig, Player, Point, Outcome, ShotKind, ShotLocation, ErrorType, ServePlacement, ServeType, CourtSide } from '../types';
+import { MatchConfig, Player, Point, Outcome, ShotKind, ShotLocation, ErrorType, ServePlacement, ServeType, CourtSide, ScoreSnapshot } from '../types';
 import { Card, SegmentedControl } from '../components/UI';
 import MatchLog from '../components/MatchLog';
-import { CurrentScore, calculateNewScore, calculateStats, DetailedStat, calculateShotBreakdown, isWinningPointOfGame, getFinalScoreString, calculateServePlacementStats, getCourtSide, calculateServeTypeStats, calculateDetailedShotStats } from '../logic/tennisLogic';
+import ScoreEditor, { isValidScoreSnapshot } from '../components/ScoreEditor';
+import { CurrentScore, calculateNewScore, calculateStats, DetailedStat, calculateShotBreakdown, isWinningPointOfGame, getFinalScoreString, calculateServePlacementStats, getCourtSide, calculateServeTypeStats, calculateDetailedShotStats, getTeamPlayerIds, getPlayerSide, getScoreDetails, toScoreSnapshot } from '../logic/tennisLogic';
 
 interface ActiveMatchViewProps {
   config: MatchConfig;
@@ -15,7 +16,10 @@ interface ActiveMatchViewProps {
   onEditSettings?: (config: MatchConfig) => void;
   onUpdateNotes?: (notes: string) => void;
   onUndo?: (points: Point[]) => void;
+  onAdjustScore?: (config: MatchConfig) => void;
   isReadOnly?: boolean;
+  membershipActive?: boolean;
+  onUpgrade?: () => void;
 }
 
 const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({ 
@@ -29,7 +33,10 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   onEditSettings,
   onUpdateNotes,
   onUndo,
-  isReadOnly = false 
+  onAdjustScore,
+  isReadOnly = false,
+  membershipActive = false,
+  onUpgrade,
 }) => {
   const [points, setPoints] = React.useState<Point[]>(initialPoints);
   const [notes, setNotes] = React.useState(initialNotes);
@@ -38,29 +45,14 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const [exportStep, setExportStep] = React.useState<'player' | 'format'>('player');
   const [selectedPlayerId, setSelectedPlayerId] = React.useState<string | null>(null);
   const [exportRound, setExportRound] = React.useState(config.round || '');
+  const [exportError, setExportError] = React.useState('');
+  const [showScoreEditor, setShowScoreEditor] = React.useState(false);
+  const [scoreDraft, setScoreDraft] = React.useState<ScoreSnapshot | null>(null);
   
-  const [score, setScore] = React.useState<CurrentScore>(() => {
-    // Correctly initialize state with all required CurrentScore properties
-    let current: CurrentScore = {
-      p1Points: '0', p2Points: '0', p1Games: 0, p2Games: 0, p1Sets: 0, p2Sets: 0, setHistory: [],
-      servingPlayerId: config.initialServerId, isGameOver: false, isSetOver: false, isMatchOver: false, isTieBreak: false, isSuperTieBreak: false
-    };
-    initialPoints.forEach(p => {
-      current = calculateNewScore(current, p.winnerId, config.p1Id, config.p2Id, config);
-    });
-    return current;
-  });
+  const [score, setScore] = React.useState<CurrentScore>(() => getScoreDetails(initialPoints, config));
 
   React.useEffect(() => {
-    // Correctly re-initialize state with all required CurrentScore properties when props change
-    let current: CurrentScore = {
-      p1Points: '0', p2Points: '0', p1Games: 0, p2Games: 0, p1Sets: 0, p2Sets: 0, setHistory: [],
-      servingPlayerId: config.initialServerId, isGameOver: false, isSetOver: false, isMatchOver: false, isTieBreak: false, isSuperTieBreak: false
-    };
-    points.forEach(p => {
-      current = calculateNewScore(current, p.winnerId, config.p1Id, config.p2Id, config);
-    });
-    setScore(current);
+    setScore(getScoreDetails(points, config));
   }, [config, points]);
 
   const [serveNumber, setServeNumber] = React.useState<1 | 2>(1);
@@ -68,13 +60,9 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const [pointModal, setPointModal] = React.useState<{ show: boolean; winnerId: string; loserId: string }>({ show: false, winnerId: '', loserId: '' });
   const [showMoreMenu, setShowMoreMenu] = React.useState(false);
 
-  const p1Found = players.find(p => p.id === config.p1Id);
-  const p2Found = players.find(p => p.id === config.p2Id);
-
-  // Synthesize players if missing from global state
-  const p1: Player = p1Found || {
-    id: config.p1Id,
-    name: config.p1Name || 'Player 1',
+  const playerFor = (id: string, fallbackName: string): Player => players.find(player => player.id === id) || {
+    id,
+    name: fallbackName,
     team: '',
     hittingArm: 'Right',
     backhand: 'Two-Handed',
@@ -82,15 +70,17 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     isSaved: false
   };
 
-  const p2: Player = p2Found || {
-    id: config.p2Id,
-    name: config.p2Name || 'Player 2',
-    team: '',
-    hittingArm: 'Right',
-    backhand: 'Two-Handed',
-    utrRating: 0,
-    isSaved: false
-  };
+  const p1 = playerFor(config.p1Id, config.p1Name || 'Player 1');
+  const p2 = playerFor(config.p2Id, config.p2Name || 'Player 2');
+  const p3 = config.p3Id ? playerFor(config.p3Id, config.p3Name || 'Player 3') : null;
+  const p4 = config.p4Id ? playerFor(config.p4Id, config.p4Name || 'Player 4') : null;
+  const team1Players = [p1, p3].filter((player): player is Player => Boolean(player));
+  const team2Players = [p2, p4].filter((player): player is Player => Boolean(player));
+  const matchPlayers = [...team1Players, ...team2Players];
+  const team1Ids = getTeamPlayerIds(config, 'p1');
+  const team2Ids = getTeamPlayerIds(config, 'p2');
+  const isDoubles = config.matchType === 'Doubles' && team1Players.length === 2 && team2Players.length === 2;
+  const teamLabel = (team: Player[]) => team.map(player => player.name).join(' / ');
 
   const [outcome, setOutcome] = React.useState<Outcome | null>(null);
   const [shotSide, setShotSide] = React.useState<'Forehand' | 'Backhand' | null>(null);
@@ -107,9 +97,9 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const [selectedSet, setSelectedSet] = React.useState<string>('Full Match');
 
   const setOptions = React.useMemo(() => {
-    const playedSets = Array.from(
-      new Set(points.map(p => p.scoreAtStart.p1Sets + p.scoreAtStart.p2Sets + 1))
-    ).sort((a, b) => a - b);
+    const playedSets = Array.from<number>(
+      new Set<number>(points.map(p => p.scoreAtStart.p1Sets + p.scoreAtStart.p2Sets + 1))
+    ).sort((a: number, b: number) => a - b);
     
     const options = [{ label: 'Full Match', value: 'Full Match' }];
     if (playedSets.length === 0) {
@@ -135,19 +125,27 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     return points.filter(p => p.scoreAtStart.p1Sets + p.scoreAtStart.p2Sets + 1 === setNumber);
   }, [points, selectedSet]);
 
-  const stats = calculateStats(filteredPoints, p1.id, p2.id);
+  const stats = calculateStats(filteredPoints, team1Ids, team2Ids);
 
   const showDoubleFault = score.servingPlayerId === pointModal.loserId && serveNumber === 2;
   const showAce = score.servingPlayerId === pointModal.winnerId;
 
-  const handlePointClick = (winnerId: string, loserId: string) => {
+  const handlePointClick = (winnerId: string) => {
     if (isReadOnly || score.isMatchOver) return;
     
     // Carry over values logged during the point
     if (preServePlacement) setServePlacement(preServePlacement);
     if (preServeType) setServeType(preServeType);
     
-    setPointModal({ show: true, winnerId, loserId });
+    const losingTeam = getPlayerSide(config, winnerId) === 'p1' ? team2Players : team1Players;
+    const defaultLoser = losingTeam.find(player => player.id === score.servingPlayerId) || losingTeam[0];
+    setPointModal({ show: true, winnerId, loserId: defaultLoser.id });
+  };
+
+  const handleTeamPointClick = (side: 'p1' | 'p2') => {
+    const winningTeam = side === 'p1' ? team1Players : team2Players;
+    const defaultWinner = winningTeam.find(player => player.id === score.servingPlayerId) || winningTeam[0];
+    handlePointClick(defaultWinner.id);
   };
 
   const resetModalState = () => {
@@ -170,6 +168,29 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     const newPoints = points.slice(0, -1);
     setPoints(newPoints);
     if (onUndo) onUndo(newPoints);
+    const remainingAdjustments = (config.scoreAdjustments || [])
+      .filter(adjustment => adjustment.afterPoint <= newPoints.length);
+    if (remainingAdjustments.length !== (config.scoreAdjustments || []).length) {
+      onAdjustScore?.({ ...config, scoreAdjustments: remainingAdjustments });
+    }
+  };
+
+  const openScoreAdjustment = () => {
+    setScoreDraft(toScoreSnapshot(score));
+    setShowScoreEditor(true);
+    setShowMoreMenu(false);
+  };
+
+  const saveScoreAdjustment = () => {
+    if (!scoreDraft || !isValidScoreSnapshot(scoreDraft, config)) return;
+    const adjustment = { afterPoint: points.length, score: scoreDraft };
+    const scoreAdjustments = [
+      ...(config.scoreAdjustments || []).filter(item => item.afterPoint !== points.length),
+      adjustment,
+    ].sort((a, b) => a.afterPoint - b.afterPoint);
+    onAdjustScore?.({ ...config, scoreAdjustments });
+    setShowScoreEditor(false);
+    setScoreDraft(null);
   };
 
   const handleSavePoint = () => {
@@ -209,14 +230,24 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     else if (onPause) onPause(newPoints);
   };
 
-  const generateReportHTML = (playerId: string) => {
-    const subjectPlayer = playerId === p1.id ? p1 : p2;
-    const opponentPlayer = playerId === p1.id ? p2 : p1;
-    const subjectStats = playerId === p1.id ? stats.p1 : stats.p2;
+  const generateReportHTML = (playerId: string, includePrintControls = false) => {
+    const subjectPlayer = matchPlayers.find(player => player.id === playerId) || p1;
+    const subjectSide = getPlayerSide(config, playerId);
+    const opponentPlayers = subjectSide === 'p1' ? team2Players : team1Players;
+    const subjectStats = calculateStats(points, [playerId], opponentPlayers.map(player => player.id)).p1;
+    const subjectTeamIds = getTeamPlayerIds(config, subjectSide);
+    const subjectServicePoints = points.filter(point => point.serverPlayerId === playerId);
+    const serveDetail = (serve: 1 | 2): DetailedStat => {
+      const servePoints = subjectServicePoints.filter(point => point.serveNumber === serve);
+      const won = servePoints.filter(point => subjectTeamIds.includes(point.winnerId)).length;
+      return { won, total: servePoints.length, pct: servePoints.length ? (won / servePoints.length) * 100 : 0 };
+    };
+    subjectStats.firstServePointsWon = serveDetail(1);
+    subjectStats.secondServePointsWon = serveDetail(2);
     const finalScoreStr = getFinalScoreString(points, config);
 
-    const getBreakdown = (type: Outcome) => calculateShotBreakdown(points, p1.id, p2.id, type);
-    const filterSubject = (list: any[]) => list.map(r => ({ label: r.label, val: playerId === p1.id ? r.p1 : r.p2 }));
+    const getBreakdown = (type: Outcome) => calculateShotBreakdown(points, [playerId], [], type);
+    const filterSubject = (list: any[]) => list.map(r => ({ label: r.label, val: r.p1 }));
 
     const winnersSub = filterSubject(getBreakdown('Winner'));
     const forcedSub = filterSubject(getBreakdown('Forced Error'));
@@ -234,7 +265,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     `;
 
     const detailedStats = calculateDetailedShotStats(points, playerId);
-    const servePlacementStats = calculateServePlacementStats(points, playerId);
+    const servePlacementStats = calculateServePlacementStats(points, playerId, subjectTeamIds);
 
     const showAdvanced = config.scoringType === 'Shot Stats';
     const showDetailedServe = showAdvanced && config.trackServe;
@@ -270,10 +301,15 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
           .analysis-label { font-size: 9pt; font-weight: bold; color: #666666; text-transform: uppercase; }
           .notes-box { margin-top: 60px; border-top: 3px solid #000000; padding-top: 25px; font-size: 12pt; }
           .notes-title { font-weight: bold; text-transform: uppercase; margin-bottom: 12px; font-size: 14pt; color: #000000; }
-          @media print { body { padding: 0; } }
+          .print-toolbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -20px -20px 24px; padding: 12px 20px; background: #0F5CCE; color: #ffffff; font-size: 10pt; font-weight: bold; }
+          @media print { body { padding: 0; } .print-toolbar { display: none; } }
         </style>
       </head>
       <body>
+        ${includePrintControls ? `
+        <div class="print-toolbar">
+          <span>If the print dialog did not open, use your browser menu and choose Print or Save as PDF.</span>
+        </div>` : ''}
         <div class="report-header">
           <div class="logo-container">${logoSVG}</div>
           <h1>POST-MATCH ANALYSIS</h1>
@@ -281,7 +317,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         
         <table class="meta-info">
           <tr><td>NAME: <span>${escapeHtml(subjectPlayer.name)}</span></td></tr>
-          <tr><td>OPPONENT: <span>${escapeHtml(opponentPlayer.name)}</span></td></tr>
+          <tr><td>OPPONENT${opponentPlayers.length > 1 ? 'S' : ''}: <span>${escapeHtml(teamLabel(opponentPlayers))}</span></td></tr>
           <tr><td>ROUND #: <span>${escapeHtml(exportRound || 'N/A')}</span></td></tr>
           <tr><td>SCORE: <span>${escapeHtml(finalScoreStr)}</span></td></tr>
         </table>
@@ -402,32 +438,84 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     `;
   };
 
-  const exportMatch = (format: 'pdf' | 'doc') => {
-    if (!selectedPlayerId) return;
-    const html = generateReportHTML(selectedPlayerId);
-    const subjectPlayer = selectedPlayerId === p1.id ? p1 : p2;
-
-    if (format === 'pdf') {
-      const printWindow = window.open('', '_blank');
-      if (printWindow) {
-        printWindow.document.write(html);
-        printWindow.document.close();
-        setTimeout(() => printWindow.print(), 500);
-      }
-    } else {
-      const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${subjectPlayer.name.replace(/[\\/:*?"<>|]/g, '_')}_NTP_Analysis_${new Date().getTime()}.doc`;
-      link.click();
+  const downloadFile = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(() => {
+      link.remove();
       URL.revokeObjectURL(url);
+    }, 1500);
+  };
+
+  const shareOrDownloadFile = async (file: File, title: string) => {
+    const canShareFile = typeof navigator.share === 'function'
+      && typeof navigator.canShare === 'function'
+      && navigator.canShare({ files: [file] });
+    const preferNativeShare = navigator.maxTouchPoints > 0 && canShareFile;
+
+    if (preferNativeShare) {
+      try {
+        await navigator.share({ files: [file], title });
+        return true;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return false;
+        // Some Android vendor browsers advertise file sharing but reject a
+        // specific MIME type. Fall through to the normal browser download.
+      }
     }
-    
+
+    downloadFile(file);
+    return true;
+  };
+
+  const closeExportPrompt = () => {
     setShowExportPrompt(false);
     setShowMoreMenu(false);
     setSelectedPlayerId(null);
     setExportStep('player');
+    setExportError('');
+  };
+
+  const exportMatch = async (format: 'pdf' | 'doc') => {
+    if (!selectedPlayerId) return;
+    const subjectPlayer = matchPlayers.find(player => player.id === selectedPlayerId) || p1;
+    const safePlayerName = subjectPlayer.name.replace(/[\\/:*?"<>|]/g, '_');
+    setExportError('');
+
+    if (format === 'pdf') {
+      // Opening the tab directly in the click handler keeps this compatible
+      // with mobile popup rules. The visible toolbar remains as a fallback if
+      // a browser declines the automatic print prompt.
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        setExportError('The report tab was blocked. Allow pop-ups for NTP Analytics and try again.');
+        return;
+      }
+      const html = generateReportHTML(selectedPlayerId, true);
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      printWindow.setTimeout(() => {
+        printWindow.focus();
+        printWindow.print();
+      }, 500);
+      closeExportPrompt();
+    } else {
+      const html = generateReportHTML(selectedPlayerId);
+      const file = new File(
+        ['\ufeff', html],
+        `${safePlayerName}_NTP_Analysis_${new Date().getTime()}.doc`,
+        { type: 'application/msword' },
+      );
+      const completed = await shareOrDownloadFile(file, `${subjectPlayer.name} NTP Match Analysis`);
+      if (completed) closeExportPrompt();
+    }
   };
 
   const handleBack = () => {
@@ -441,6 +529,10 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const isAce = outcome === 'Ace';
   const needsSide = outcome === 'Winner' || isError;
   const step2Side = needsSide && shotSide !== null;
+  const pointLosingPlayers = getPlayerSide(config, pointModal.winnerId) === 'p1' ? team2Players : team1Players;
+  const pointWinningPlayers = getPlayerSide(config, pointModal.winnerId) === 'p1' ? team1Players : team2Players;
+  const pointWinningTeamLabel = getPlayerSide(config, pointModal.winnerId) === 'p1' ? 'Team 1' : 'Team 2';
+  const pointWinner = matchPlayers.find(player => player.id === pointModal.winnerId);
 
   const BlueBtn: React.FC<{ label: string; active: boolean; onClick: () => void; className?: string }> = ({ label, active, onClick, className = "" }) => (
     <button 
@@ -456,15 +548,15 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-screen bg-iosBg relative overflow-hidden">
+    <div className="relative mx-auto flex h-[100dvh] w-full max-w-5xl flex-col overflow-hidden bg-iosBg">
       <button 
         onClick={() => setIsNotesOpen(true)}
-        className="fixed right-4 top-1/2 -translate-y-1/2 z-[60] bg-white shadow-xl rounded-full w-12 h-12 flex items-center justify-center text-primary border border-iosDivider/50 active:scale-90 transition-transform"
+        className="absolute right-4 top-1/2 z-[60] flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full border border-iosDivider/50 bg-white text-primary shadow-xl transition-transform active:scale-90"
       >
         <i className="fa-solid fa-pen-to-square"></i>
       </button>
 
-      <header className="px-4 pt-10 pb-4 flex justify-between items-center border-b border-iosDivider/20 bg-white/80 backdrop-blur-md sticky top-0 z-[70]">
+      <header className="sticky top-0 z-[70] flex items-center justify-between border-b border-iosDivider/20 bg-white/90 px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md lg:pt-5">
         <button onClick={handleBack} className="text-primary flex items-center gap-1 font-semibold">
           <i className="fa-solid fa-chevron-left text-sm"></i> Matches
         </button>
@@ -481,8 +573,24 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                 <button onClick={() => { setShowMoreMenu(false); onEditSettings?.(config); }} className="w-full text-left px-4 py-4 text-sm font-semibold hover:bg-iosBg flex items-center gap-3 border-b border-iosDivider/10">
                   <i className="fa-solid fa-gear text-primary opacity-60"></i> Edit Match Settings
                 </button>
-                <button onClick={() => { setShowExportPrompt(true); setExportStep('player'); setShowMoreMenu(false); }} className="w-full text-left px-4 py-4 text-sm font-semibold hover:bg-iosBg flex items-center gap-3">
-                  <i className="fa-solid fa-file-export text-primary opacity-60"></i> Export Match
+                {!isReadOnly && !score.isMatchOver && onAdjustScore && (
+                  <button onClick={openScoreAdjustment} className="w-full text-left px-4 py-4 text-sm font-semibold hover:bg-iosBg flex items-center gap-3 border-b border-iosDivider/10">
+                    <i className="fa-solid fa-pen-to-square text-primary opacity-60"></i> Adjust Score &amp; Server
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    if (!membershipActive) { onUpgrade?.(); return; }
+                    setShowExportPrompt(true);
+                    setExportStep('player');
+                    setExportError('');
+                  }}
+                  className="w-full px-4 py-4 text-left text-sm font-semibold hover:bg-iosBg flex items-center gap-3"
+                >
+                  <i className="fa-solid fa-file-export text-primary opacity-60"></i>
+                  <span className="flex-1">Export Match</span>
+                  {!membershipActive && <i className="fa-solid fa-lock text-[10px] text-primary" aria-label="Member feature" />}
                 </button>
               </div>
             )}
@@ -501,41 +609,100 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
             <div className="p-4 space-y-4 bg-white">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p1.name[0]}</div>
-                  <span className="text-sm font-bold">{p1.name}</span>
+                  {isDoubles ? (
+                    <>
+                      <div className="flex -space-x-2">
+                        {team1Players.map(player => <div key={player.id} className="w-8 h-8 rounded-full bg-primary ring-2 ring-white flex items-center justify-center text-white text-[12px] font-black uppercase">{player.name[0]}</div>)}
+                      </div>
+                      <div>
+                        <span className="block text-[9px] font-black uppercase tracking-widest text-primary">Team 1</span>
+                        <span className="text-sm font-bold">{teamLabel(team1Players)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p1.name[0]}</div>
+                      <span className="text-sm font-bold">{p1.name}</span>
+                    </>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {score.setHistory.map((s, idx) => <span key={idx} className="text-iosGray text-sm font-bold opacity-60">{s.p1}</span>)}
-                  <span className="font-black text-xl tabular-nums">{score.p1Games}</span>
+                  {!score.isMatchOver && <span className="font-black text-xl tabular-nums">{score.p1Games}</span>}
                 </div>
               </div>
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p2.name[0]}</div>
-                  <span className="text-sm font-bold">{p2.name}</span>
+                  {isDoubles ? (
+                    <>
+                      <div className="flex -space-x-2">
+                        {team2Players.map(player => <div key={player.id} className="w-8 h-8 rounded-full bg-[#1C1C1E] ring-2 ring-white flex items-center justify-center text-white text-[12px] font-black uppercase">{player.name[0]}</div>)}
+                      </div>
+                      <div>
+                        <span className="block text-[9px] font-black uppercase tracking-widest text-iosGray">Team 2</span>
+                        <span className="text-sm font-bold">{teamLabel(team2Players)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p2.name[0]}</div>
+                      <span className="text-sm font-bold">{p2.name}</span>
+                    </>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {score.setHistory.map((s, idx) => <span key={idx} className="text-iosGray text-sm font-bold opacity-60">{s.p2}</span>)}
-                  <span className="font-black text-xl tabular-nums">{score.p2Games}</span>
+                  {!score.isMatchOver && <span className="font-black text-xl tabular-nums">{score.p2Games}</span>}
                 </div>
               </div>
             </div>
           </Card>
         </div>
 
-        <div className="px-6 pb-6 pt-2 flex justify-between relative items-center">
-          <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p1.id, p2.id)}>
-            {!score.isMatchOver && score.servingPlayerId === p1.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute left-4 top-2 animate-pulse"></div>}
-            <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p1.name[0]}</span>
-            <span className="text-8xl scoreboard-font text-primary tracking-tighter tabular-nums">{score.p1Points}</span>
+        {isDoubles ? (
+          <div className="grid grid-cols-2 gap-3 px-4 pb-6 pt-2">
+            {[
+              { side: 'p1' as const, players: team1Players, points: score.p1Points, color: 'text-primary', label: 'Team 1' },
+              { side: 'p2' as const, players: team2Players, points: score.p2Points, color: 'text-black', label: 'Team 2' },
+            ].map(team => (
+              <button
+                type="button"
+                key={team.label}
+                onClick={() => handleTeamPointClick(team.side)}
+                disabled={isReadOnly || score.isMatchOver}
+                aria-label={`Record point for ${team.label}: ${teamLabel(team.players)}`}
+                className="min-w-0 rounded-2xl bg-white p-3 text-center shadow-sm transition-transform active:scale-[0.98] disabled:cursor-default"
+              >
+                <span className="text-[9px] font-black uppercase tracking-widest text-iosGray">{team.label}</span>
+                <span className={`block text-7xl scoreboard-font tracking-tighter tabular-nums ${team.color}`}>{team.points}</span>
+                <div className="mt-2 grid grid-cols-1 gap-2">
+                  {team.players.map(player => (
+                    <div
+                      key={player.id}
+                      className="relative min-w-0 rounded-xl border border-iosDivider/30 bg-iosBg px-2 py-2 text-xs font-bold text-black"
+                    >
+                      {score.servingPlayerId === player.id && !score.isMatchOver && <span className="absolute left-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-yellow-400" aria-label="Serving" />}
+                      <span className="block truncate px-2">{player.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </button>
+            ))}
           </div>
-
-          <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p2.id, p1.id)}>
-            {!score.isMatchOver && score.servingPlayerId === p2.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute right-4 top-2 animate-pulse"></div>}
-            <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p2.name[0]}</span>
-            <span className="text-8xl scoreboard-font text-black tracking-tighter tabular-nums">{score.p2Points}</span>
+        ) : (
+          <div className="px-6 pb-6 pt-2 flex justify-between relative items-center">
+            <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p1.id)}>
+              {!score.isMatchOver && score.servingPlayerId === p1.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute left-4 top-2 animate-pulse" />}
+              <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p1.name[0]}</span>
+              <span className="text-8xl scoreboard-font text-primary tracking-tighter tabular-nums">{score.p1Points}</span>
+            </div>
+            <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p2.id)}>
+              {!score.isMatchOver && score.servingPlayerId === p2.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute right-4 top-2 animate-pulse" />}
+              <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p2.name[0]}</span>
+              <span className="text-8xl scoreboard-font text-black tracking-tighter tabular-nums">{score.p2Points}</span>
+            </div>
           </div>
-        </div>
+        )}
 
         {!isReadOnly && !score.isMatchOver && (
           <div className="flex justify-center mb-4 -mt-2">
@@ -632,6 +799,13 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         <div className="px-4">
           {activeSubTab === 'Match Stats' && (
             <Card className="divide-y divide-iosDivider/10 border-none shadow-none bg-transparent">
+              {isDoubles && (
+                <div className="grid grid-cols-[1fr_1.5fr_1fr] items-center bg-white px-4 py-3 text-center text-[10px] font-black uppercase tracking-wider text-iosGray">
+                  <span className="truncate text-primary">{teamLabel(team1Players)}</span>
+                  <span>Team comparison</span>
+                  <span className="truncate text-black">{teamLabel(team2Players)}</span>
+                </div>
+              )}
               <StatRow label="1st serve percentage" val1={stats.p1.firstServePercentage} val2={stats.p2.firstServePercentage} isPercentOnly />
               <StatRow label="2nd serve percentage" val1={stats.p1.secondServePercentage} val2={stats.p2.secondServePercentage} isPercentOnly />
               <StatRow label="aces" val1={stats.p1.aces} val2={stats.p2.aces} />
@@ -658,53 +832,42 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                   <span className="text-[10px] font-black uppercase text-iosGray tracking-[0.2em]">Match Overview</span>
                   <span className="h-[1px] flex-1 bg-iosDivider/20"></span>
                 </div>
-                <ShotSection title="Winners" rows={calculateShotBreakdown(filteredPoints, p1.id, p2.id, 'Winner')} />
-                <ShotSection title="Forced Errors" rows={calculateShotBreakdown(filteredPoints, p1.id, p2.id, 'Forced Error')} />
-                <ShotSection title="Unforced Errors" rows={calculateShotBreakdown(filteredPoints, p1.id, p2.id, 'Unforced Error')} />
+                <ShotSection title="Winners" rows={calculateShotBreakdown(filteredPoints, team1Ids, team2Ids, 'Winner')} />
+                <ShotSection title="Forced Errors" rows={calculateShotBreakdown(filteredPoints, team1Ids, team2Ids, 'Forced Error')} />
+                <ShotSection title="Unforced Errors" rows={calculateShotBreakdown(filteredPoints, team1Ids, team2Ids, 'Unforced Error')} />
               </div>
 
-              {/* Player 1 Analysis */}
-              <div className="space-y-8">
-                <div className="flex items-center gap-3 ml-4">
-                  <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase shadow-sm border-2 border-white">{p1.name[0]}</div>
-                  <h4 className="text-[14px] uppercase font-black text-black tracking-widest">{p1.name}'s Deep Analysis</h4>
+              {matchPlayers.map(player => (
+                <div key={player.id} className="space-y-8">
+                  <div className="flex items-center gap-3 ml-4">
+                    <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase shadow-sm border-2 border-white">{player.name[0]}</div>
+                    <h4 className="text-[14px] uppercase font-black text-black tracking-widest">{player.name}'s Deep Analysis</h4>
+                  </div>
+                  <PlacementEfficiency stats={calculateDetailedShotStats(filteredPoints, player.id).placementStats} />
+                  <ErrorAnatomy stats={calculateDetailedShotStats(filteredPoints, player.id).errorStats} />
                 </div>
-                <PlacementEfficiency stats={calculateDetailedShotStats(filteredPoints, p1.id).placementStats} />
-                <ErrorAnatomy stats={calculateDetailedShotStats(filteredPoints, p1.id).errorStats} />
-              </div>
-
-              {/* Player 2 Analysis */}
-              <div className="space-y-8">
-                <div className="flex items-center gap-3 ml-4">
-                  <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase shadow-sm border-2 border-white">{p2.name[0]}</div>
-                  <h4 className="text-[14px] uppercase font-black text-black tracking-widest">{p2.name}'s Deep Analysis</h4>
-                </div>
-                <PlacementEfficiency stats={calculateDetailedShotStats(filteredPoints, p2.id).placementStats} />
-                <ErrorAnatomy stats={calculateDetailedShotStats(filteredPoints, p2.id).errorStats} />
-              </div>
+              ))}
             </div>
           )}
 
           {activeSubTab === 'Serve Analysis' && (
             <div className="space-y-12 pb-10">
-              <div className="space-y-8">
-                <ServePlacementGrid player={p1} stats={calculateServePlacementStats(filteredPoints, p1.id)} />
-                <ServeTypeGrid player={p1} stats={calculateServeTypeStats(filteredPoints, p1.id)} />
-              </div>
-              <div className="space-y-8">
-                <ServePlacementGrid player={p2} stats={calculateServePlacementStats(filteredPoints, p2.id)} />
-                <ServeTypeGrid player={p2} stats={calculateServeTypeStats(filteredPoints, p2.id)} />
-              </div>
+              {matchPlayers.map(player => (
+                <div key={player.id} className="space-y-8">
+                  <ServePlacementGrid player={player} stats={calculateServePlacementStats(filteredPoints, player.id, getTeamPlayerIds(config, getPlayerSide(config, player.id)))} />
+                  <ServeTypeGrid player={player} stats={calculateServeTypeStats(filteredPoints, player.id, getTeamPlayerIds(config, getPlayerSide(config, player.id)))} />
+                </div>
+              ))}
             </div>
           )}
 
           {activeSubTab === 'Match Log' && (
-            <MatchLog points={filteredPoints} players={players} score={score} />
+            <MatchLog points={filteredPoints} players={matchPlayers} score={score} />
           )}
         </div>
       </div>
 
-      <div className="absolute bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-iosDivider/30 flex justify-around px-2 pt-4 pb-10 z-50 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+      <div className="absolute bottom-0 left-0 right-0 z-50 flex justify-around border-t border-iosDivider/30 bg-white/95 px-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur-md">
         <button onClick={() => setActiveSubTab('Match Stats')} className="flex flex-col items-center gap-1.5 flex-1">
           <i className={`fa-solid fa-chart-simple text-xl ${activeSubTab === 'Match Stats' ? 'text-primary' : 'text-iosGray/40'}`}></i>
           <span className={`text-[8px] font-black uppercase ${activeSubTab === 'Match Stats' ? 'text-primary' : 'text-iosGray/70'}`}>Match Stats</span>
@@ -727,18 +890,72 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         </button>
       </div>
 
+      {showScoreEditor && scoreDraft && (
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-3 sm:items-center">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-iosDivider/30 px-5 py-4">
+              <div>
+                <h2 className="text-lg font-black">Adjust Score &amp; Server</h2>
+                <p className="mt-1 text-xs leading-4 text-iosGray">Recorded points stay in the statistics. This correction applies from the next point.</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close score editor"
+                onClick={() => { setShowScoreEditor(false); setScoreDraft(null); }}
+                className="ml-3 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-iosBg text-iosGray"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <div className="max-h-[65vh] overflow-y-auto px-5 py-5">
+              <ScoreEditor
+                config={config}
+                score={scoreDraft}
+                participants={matchPlayers.map(player => ({ id: player.id, name: player.name }))}
+                sideOneLabel={isDoubles ? 'Team 1' : p1.name}
+                sideTwoLabel={isDoubles ? 'Team 2' : p2.name}
+                onChange={setScoreDraft}
+              />
+            </div>
+            <div className="flex gap-3 border-t border-iosDivider/30 p-4">
+              <button
+                type="button"
+                onClick={() => { setShowScoreEditor(false); setScoreDraft(null); }}
+                className="flex-1 rounded-2xl bg-iosBg py-3.5 font-bold text-black"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveScoreAdjustment}
+                disabled={!isValidScoreSnapshot(scoreDraft, config)}
+                className="flex-1 rounded-2xl bg-primary py-3.5 font-bold text-white disabled:opacity-35"
+              >
+                Apply Correction
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showExportPrompt && (
-        <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in" onClick={() => setShowExportPrompt(false)}>
+        <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in" onClick={closeExportPrompt}>
            <div className="w-full max-sm bg-white rounded-3xl p-6 shadow-2xl animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
               <h3 className="text-xl font-black uppercase tracking-widest text-primary mb-2 text-center">Export Match</h3>
+              {exportError && (
+                <p role="alert" className="mb-4 rounded-xl bg-red-50 px-3 py-2 text-center text-xs font-semibold leading-4 text-red-600">
+                  {exportError}
+                </p>
+              )}
               
               {exportStep === 'player' ? (
                 <>
                   <p className="text-iosGray text-sm text-center mb-6 px-4 font-medium">Select the player whose statistics you want to focus on.</p>
                   <div className="space-y-3">
-                    <button onClick={() => { setSelectedPlayerId(p1.id); setExportStep('format'); }} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider">Export for {p1.name}</button>
-                    <button onClick={() => { setSelectedPlayerId(p2.id); setExportStep('format'); }} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider">Export for {p2.name}</button>
-                    <button onClick={() => setShowExportPrompt(false)} className="w-full py-3 text-iosGray font-bold uppercase tracking-widest text-xs mt-2">Cancel</button>
+                    {matchPlayers.map(player => (
+                      <button key={player.id} onClick={() => { setSelectedPlayerId(player.id); setExportStep('format'); }} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider">Export for {player.name}</button>
+                    ))}
+                    <button onClick={closeExportPrompt} className="w-full py-3 text-iosGray font-bold uppercase tracking-widest text-xs mt-2">Cancel</button>
                   </div>
                 </>
               ) : (
@@ -755,11 +972,11 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                   </div>
                   
                   <div className="space-y-3">
-                    <button onClick={() => exportMatch('pdf')} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
-                      <i className="fa-solid fa-file-pdf"></i> Save as PDF (Print)
+                    <button onClick={() => void exportMatch('pdf')} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
+                      <i className="fa-solid fa-file-pdf"></i> Print / Save as PDF
                     </button>
-                    <button onClick={() => exportMatch('doc')} className="w-full py-4 bg-green-600 text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
-                      <i className="fa-solid fa-file-word"></i> Export as DOC (Edit)
+                    <button onClick={() => void exportMatch('doc')} className="w-full py-4 bg-green-600 text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
+                      <i className="fa-solid fa-file-word"></i> Share / Download DOC
                     </button>
                     <button onClick={() => setExportStep('player')} className="w-full py-3 text-primary font-bold uppercase tracking-widest text-xs mt-2">Back</button>
                   </div>
@@ -811,7 +1028,27 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               </div>
             )}
 
-            <h2 className="text-[18px] text-center font-bold mb-8 uppercase tracking-tight">Outcome for {players.find(p=>p.id===pointModal.winnerId)?.name}</h2>
+            <h2 className="text-[18px] text-center font-bold mb-8 uppercase tracking-tight">
+              {isDoubles ? `Point for ${pointWinningTeamLabel}` : `Outcome for ${pointWinner?.name || 'player'}`}
+            </h2>
+            {isDoubles && (
+              <div className="mb-7">
+                <h3 className="text-[12px] text-center font-bold text-black mb-3 uppercase">Player credited with the point</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {pointWinningPlayers.map(player => (
+                    <BlueBtn
+                      key={player.id}
+                      label={player.name}
+                      active={pointModal.winnerId === player.id}
+                      onClick={() => {
+                        setPointModal(current => ({ ...current, winnerId: player.id }));
+                        if (outcome === 'Ace' && player.id !== score.servingPlayerId) setOutcome(null);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 mb-2">
               {showDoubleFault && <BlueBtn label="Double Fault" active={outcome === 'Double Fault'} onClick={() => { setOutcome('Double Fault'); setShotSide(null); setShotKind(null); setRallyLength(0); }} />}
               {!showDoubleFault && showAce && <BlueBtn label="Ace" active={outcome === 'Ace'} onClick={() => { setOutcome('Ace'); setShotSide(null); setShotKind(null); }} />}
@@ -819,6 +1056,22 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               <BlueBtn label="Unforced Error" active={outcome === 'Unforced Error'} onClick={() => { setOutcome('Unforced Error'); }} />
               <BlueBtn label="Forced Error" active={outcome === 'Forced Error'} onClick={() => { setOutcome('Forced Error'); }} />
             </div>
+
+            {isDoubles && isError && (
+              <div className="mt-7">
+                <h3 className="text-[12px] text-center font-bold text-black mb-3 uppercase">Player who made the error</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {pointLosingPlayers.map(player => (
+                    <BlueBtn
+                      key={player.id}
+                      label={player.name}
+                      active={pointModal.loserId === player.id}
+                      onClick={() => setPointModal(current => ({ ...current, loserId: player.id }))}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
 
 
@@ -1032,7 +1285,7 @@ const PlacementEfficiency: React.FC<{ stats: Record<ShotLocation, { winners: num
 
 const ErrorAnatomy: React.FC<{ stats: Record<ErrorType, number> }> = ({ stats }) => {
   const errors: ErrorType[] = ['Net', 'Long', 'Wide'];
-  const total = Object.values(stats).reduce((a, b) => a + b, 0);
+  const total = (Object.values(stats) as number[]).reduce((a, b) => a + b, 0);
   
   return (
     <div className="space-y-4">

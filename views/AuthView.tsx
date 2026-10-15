@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { supabase } from '../supabaseClient';
 import { sendResetEmail } from '../passwordReset';
+import analyticsLogo from '../assets/Logo.png';
 
 interface AuthViewProps {
   onAuthSuccess: () => void;
@@ -30,14 +31,6 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, handoffError 
     setConfirmPassword('');
     setError('');
     setNotice('');
-  };
-
-  const showExistingAccount = () => {
-    setMode('signIn');
-    setPassword('');
-    setConfirmPassword('');
-    setNotice('');
-    setError('You already have an account. Sign in below, or use "Forgot password?" to set one — coaches who opened Analytics from the NTP Superapp have never chosen a password.');
   };
 
   const submit = async (event: React.FormEvent) => {
@@ -88,12 +81,14 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, handoffError 
         options: { emailRedirectTo: window.location.origin },
       });
 
-      // Supabase may explicitly report a duplicate or return an obfuscated
-      // user with no identities, depending on the project's Auth settings.
+      // Use the same response for new and existing addresses. This prevents
+      // the sign-up form from becoming an account-enumeration endpoint.
       if (result.error?.code === 'user_already_exists' ||
           result.error?.code === 'email_exists' ||
           (result.data.user?.identities?.length === 0 && !result.data.session)) {
-        showExistingAccount();
+        setPassword('');
+        setConfirmPassword('');
+        setNotice('Check your email to confirm your account. If you already have an account, sign in or use "Forgot password?".');
         return;
       }
       if (result.error) throw result.error;
@@ -112,20 +107,24 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess, handoffError 
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] flex items-center justify-center p-4">
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#F2F2F7] p-4 sm:p-6">
       <motion.div
         initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
         className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden border border-[#C6C6C8]/20"
       >
         <div className="bg-[#0F5CCE] p-8 text-center">
-          <div className="w-16 h-16 bg-white/20 rounded-2xl mx-auto flex items-center justify-center mb-4">
-            <i className="fa-solid fa-tennis-ball text-white text-3xl" />
+          <div className="w-[75px] h-[75px] bg-white rounded-2xl mx-auto flex items-center justify-center mb-4 overflow-hidden shadow-lg ring-1 ring-white/30">
+            <img
+              src={analyticsLogo}
+              alt="NTP Analytics"
+              className="h-full w-full object-cover"
+            />
           </div>
           <h1 className="text-2xl font-black text-white tracking-tight uppercase italic">NTP Analytics</h1>
           <p className="text-white/80 text-xs mt-1 font-medium tracking-wide">Tennis Analytics & Tracking</p>
         </div>
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           <div className="flex border-b border-[#C6C6C8]/30 mb-6" role="tablist" aria-label="Account access">
             <button type="button" role="tab" aria-selected={mode !== 'signUp'} onClick={() => changeMode('signIn')}
               className={`flex-1 pb-3 font-bold text-sm ${mode !== 'signUp' ? 'text-[#0F5CCE] border-b-[3px] border-[#0F5CCE]' : 'text-[#8E8E93]'}`}>

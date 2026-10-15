@@ -22,12 +22,15 @@ const SSO_PARAM = 'sso';
  */
 function takeSsoCode(): string | null {
   const params = new URLSearchParams(window.location.search);
-  const code = params.get(SSO_PARAM);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const code = hashParams.get(SSO_PARAM) ?? params.get(SSO_PARAM);
   if (!code) return null;
   params.delete(SSO_PARAM);
+  hashParams.delete(SSO_PARAM);
   const query = params.toString();
+  const hash = hashParams.toString();
   window.history.replaceState({}, '',
-    window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+    window.location.pathname + (query ? `?${query}` : '') + (hash ? `#${hash}` : ''));
   return code;
 }
 

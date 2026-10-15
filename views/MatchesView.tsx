@@ -22,6 +22,14 @@ const MatchListItem: React.FC<{
   const [isOpen, setIsOpen] = React.useState(false);
   const p1 = players.find(p => p.id === match.config.p1Id);
   const p2 = players.find(p => p.id === match.config.p2Id);
+  const p3 = match.config.p3Id ? players.find(p => p.id === match.config.p3Id) : undefined;
+  const p4 = match.config.p4Id ? players.find(p => p.id === match.config.p4Id) : undefined;
+  const p1Name = p1?.name || match.config.p1Name || 'Player 1';
+  const p2Name = p2?.name || match.config.p2Name || 'Player 2';
+  const p3Name = p3?.name || match.config.p3Name;
+  const p4Name = p4?.name || match.config.p4Name;
+  const team1Name = [p1Name, p3Name].filter(Boolean).join(' / ');
+  const team2Name = [p2Name, p4Name].filter(Boolean).join(' / ');
   
   const scoreDetails = getScoreDetails(match.points, match.config);
   const allSets = [...scoreDetails.setHistory];
@@ -77,29 +85,35 @@ const MatchListItem: React.FC<{
             <i className="fa-solid fa-chevron-left text-[8px] opacity-30 group-hover:translate-x-[-2px] transition-transform"></i>
           </div>
           <div className="p-5 pb-3 space-y-4 bg-white">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase ring-2 ring-primary/10">
-                  {p1?.name?.[0] || (match.config.p1Name ? match.config.p1Name[0] : '1')}
+                  {p1Name[0]}
                 </div>
-                <span className="font-bold text-[15px] text-black/90">{p1?.name || match.config.p1Name || 'Player 1'}</span>
+                <div className="min-w-0">
+                  {match.config.matchType === 'Doubles' && <span className="block text-[8px] font-black uppercase tracking-widest text-primary">Team 1</span>}
+                  <span className="block truncate font-bold text-[15px] text-black/90">{team1Name}</span>
+                </div>
               </div>
-              <div className="flex gap-4">
+              <div className="flex shrink-0 gap-2 sm:gap-4">
                 {allSets.map((s, idx) => (
-                  <span key={idx} className="font-black text-2xl scoreboard-font tabular-nums">{s.p1}</span>
+                  <span key={idx} className="scoreboard-font text-xl font-black tabular-nums sm:text-2xl">{s.p1}</span>
                 ))}
               </div>
             </div>
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase ring-2 ring-primary/10">
-                  {p2?.name?.[0] || (match.config.p2Name ? match.config.p2Name[0] : '2')}
+                  {p2Name[0]}
                 </div>
-                <span className="font-bold text-[15px] text-black/90">{p2?.name || match.config.p2Name || 'Player 2'}</span>
+                <div className="min-w-0">
+                  {match.config.matchType === 'Doubles' && <span className="block text-[8px] font-black uppercase tracking-widest text-iosGray">Team 2</span>}
+                  <span className="block truncate font-bold text-[15px] text-black/90">{team2Name}</span>
+                </div>
               </div>
-              <div className="flex gap-4">
+              <div className="flex shrink-0 gap-2 sm:gap-4">
                 {allSets.map((s, idx) => (
-                  <span key={idx} className="font-black text-2xl scoreboard-font tabular-nums">{s.p2}</span>
+                  <span key={idx} className="scoreboard-font text-xl font-black tabular-nums sm:text-2xl">{s.p2}</span>
                 ))}
               </div>
             </div>
@@ -117,7 +131,7 @@ const MatchesView: React.FC<MatchesViewProps> = ({ matches, players, onNewMatch,
   const [showMenu, setShowMenu] = React.useState(false);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-[100dvh]">
       <Header 
         title="Matches" 
         leftAction={<NTPMatchTrackLogo size={14} />}
@@ -136,9 +150,9 @@ const MatchesView: React.FC<MatchesViewProps> = ({ matches, players, onNewMatch,
         }
       />
       
-      <div className="p-4 space-y-4">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2">
         {matches.length === 0 ? (
-          <div className="text-center py-20 text-iosGray flex flex-col items-center">
+          <div className="flex flex-col items-center py-20 text-center text-iosGray md:col-span-2">
             <NTPMatchTrackLogo size={32} variant="long" className="mb-6 opacity-20" />
             <p className="font-medium">No matches yet.</p>
             <button onClick={onNewMatch} className="mt-4 text-primary font-bold text-lg">Start your first match</button>
@@ -164,7 +178,7 @@ const MatchesView: React.FC<MatchesViewProps> = ({ matches, players, onNewMatch,
           </AnimatePresence>
         )}
       </div>
-      <div className="h-24" /> {/* Spacer for bottom navigation */}
+      <div className="h-4 lg:h-8" />
     </div>
   );
 };

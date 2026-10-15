@@ -40,7 +40,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({ onDone }) 
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] flex items-center justify-center p-4">
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#F2F2F7] p-4 sm:p-6">
       <motion.div
         initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
@@ -53,7 +53,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({ onDone }) 
           <h1 className="text-2xl font-black text-white tracking-tight uppercase italic">Choose a password</h1>
           <p className="text-white/80 text-xs mt-1 font-medium tracking-wide">NTP Analytics</p>
         </div>
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           <p className="text-xs text-[#8E8E93] leading-relaxed mb-5">
             Set a password for your account. You can keep opening Analytics from the
             NTP Superapp as well — this just lets you sign in directly too.

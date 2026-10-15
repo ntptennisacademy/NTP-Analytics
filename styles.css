@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #0f5cce;
+  --color-iosBg: #f2f2f7;
+  --color-iosCard: #ffffff;
+  --color-iosGray: #8e8e93;
+  --color-iosDivider: #c6c6c8;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100dvh;
+  background-color: #f2f2f7;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  overflow-x: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 0;
+}
+
+@media (min-width: 1024px) {
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #c6c6c8;
+    border-radius: 999px;
+  }
+}
+
+.scoreboard-font {
+  font-family: 'Helvetica Neue', sans-serif;
+  font-weight: 300;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px !important;
+}

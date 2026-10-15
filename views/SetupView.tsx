@@ -1,6 +1,7 @@
 import React from 'react';
-import { Player, MatchConfig, CourtSurface, CourtSpeed, CourtType, ScoringType, DecidingSetFormat } from '../types';
+import { Player, MatchConfig, CourtSurface, CourtSpeed, CourtType, ScoringType, DecidingSetFormat, ScoreSnapshot } from '../types';
 import { Header, SegmentedControl, Card } from '../components/UI';
+import ScoreEditor, { isValidScoreSnapshot } from '../components/ScoreEditor';
 
 interface SetupViewProps {
   players: Player[];
@@ -8,12 +9,18 @@ interface SetupViewProps {
   onCancel: () => void;
   onAddNewPlayer: () => void;
   initialConfig?: MatchConfig;
+  initialMatchType?: 'Singles' | 'Doubles';
+  onMatchTypeChange?: (matchType: 'Singles' | 'Doubles') => void;
+  membershipActive?: boolean;
+  onUpgrade?: () => void;
 }
 
-const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, onAddNewPlayer, initialConfig }) => {
-  const [matchType, setMatchType] = React.useState<'Singles' | 'Doubles'>('Singles');
+const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, onAddNewPlayer, initialConfig, initialMatchType = 'Singles', onMatchTypeChange, membershipActive = false, onUpgrade }) => {
+  const [matchType, setMatchType] = React.useState<'Singles' | 'Doubles'>(initialConfig?.matchType || initialMatchType);
   const [p1Id, setP1Id] = React.useState(initialConfig?.p1Id || '');
   const [p2Id, setP2Id] = React.useState(initialConfig?.p2Id || '');
+  const [p3Id, setP3Id] = React.useState(initialConfig?.p3Id || '');
+  const [p4Id, setP4Id] = React.useState(initialConfig?.p4Id || '');
   const [serverId, setServerId] = React.useState(initialConfig?.initialServerId || '');
   const [scoringType, setScoringType] = React.useState<ScoringType>(initialConfig?.scoringType || 'Shot Stats');
   const [adScoring, setAdScoring] = React.useState(initialConfig ? initialConfig.adScoring : true);
@@ -36,18 +43,53 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
   const [trackShotPlacement, setTrackShotPlacement] = React.useState(initialConfig?.trackShotPlacement ?? true);
   const [trackErrorType, setTrackErrorType] = React.useState(initialConfig?.trackErrorType ?? true);
 
-  const canStart = p1Id && p2Id && serverId;
+  const [startMidMatch, setStartMidMatch] = React.useState(Boolean(initialConfig?.initialScore));
+  const [startingScore, setStartingScore] = React.useState<ScoreSnapshot>(() => initialConfig?.initialScore || {
+    p1Points: '0',
+    p2Points: '0',
+    p1Games: 0,
+    p2Games: 0,
+    p1Sets: 0,
+    p2Sets: 0,
+    setHistory: [],
+    servingPlayerId: initialConfig?.initialServerId || '',
+    isTieBreak: false,
+    isSuperTieBreak: false,
+  });
+
+  const selectedPlayerIds = matchType === 'Doubles' ? [p1Id, p2Id, p3Id, p4Id] : [p1Id, p2Id];
+  const hasUniquePlayers = selectedPlayerIds.filter(Boolean).length === new Set(selectedPlayerIds.filter(Boolean)).size;
+  const scoreValidationConfig: MatchConfig = {
+    matchType, p1Id, p2Id, p3Id, p4Id, initialServerId: serverId,
+    scoringType, adScoring, tieBreak, setsToWin: numSets, gamesPerSet,
+    decidingSetFormat, courtSurface: surface, courtSpeed: speed, courtType: type,
+    description, city, state, temperature: temp, humidity, round,
+  };
+  const startingScoreValid = !startMidMatch || isValidScoreSnapshot({ ...startingScore, servingPlayerId: serverId }, scoreValidationConfig);
+  const canStart = Boolean(p1Id && p2Id && serverId && selectedPlayerIds.includes(serverId) && hasUniquePlayers && startingScoreValid && (matchType === 'Singles' || (p3Id && p4Id)));
+
+  const chooseServer = (id: string) => {
+    setServerId(id);
+    setStartingScore(current => ({ ...current, servingPlayerId: id }));
+  };
 
   const handleStart = () => {
     if (!canStart) return;
     const p1 = players.find(p => p.id === p1Id);
     const p2 = players.find(p => p.id === p2Id);
+    const p3 = players.find(p => p.id === p3Id);
+    const p4 = players.find(p => p.id === p4Id);
     
     onStartMatch({
+      matchType,
       p1Id,
       p2Id,
+      p3Id: matchType === 'Doubles' ? p3Id : undefined,
+      p4Id: matchType === 'Doubles' ? p4Id : undefined,
       p1Name: p1?.name || initialConfig?.p1Name,
       p2Name: p2?.name || initialConfig?.p2Name,
+      p3Name: matchType === 'Doubles' ? (p3?.name || initialConfig?.p3Name) : undefined,
+      p4Name: matchType === 'Doubles' ? (p4?.name || initialConfig?.p4Name) : undefined,
       initialServerId: serverId,
       scoringType,
       adScoring,
@@ -67,7 +109,9 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
       existingMatchId: initialConfig?.existingMatchId,
       trackServe,
       trackShotPlacement,
-      trackErrorType
+      trackErrorType,
+      initialScore: startMidMatch ? { ...startingScore, servingPlayerId: serverId } : undefined,
+      scoreAdjustments: initialConfig?.scoreAdjustments,
     });
   };
 
@@ -77,31 +121,74 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
     </label>
   );
 
+  const playerName = (id: string, fallback?: string) => players.find(player => player.id === id)?.name || fallback || '';
+  const fallbackPlayerName = (id: string) => {
+    if (id === initialConfig?.p1Id) return initialConfig.p1Name;
+    if (id === initialConfig?.p2Id) return initialConfig.p2Name;
+    if (id === initialConfig?.p3Id) return initialConfig.p3Name;
+    if (id === initialConfig?.p4Id) return initialConfig.p4Name;
+    return undefined;
+  };
+  const playerSelect = (
+    value: string,
+    onChange: (value: string) => void,
+    label: string,
+    fallbackName?: string,
+  ) => (
+    <select
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={label}
+      className="w-full bg-[#E9E9EB] p-3.5 rounded-lg text-[16px] border-none focus:ring-1 focus:ring-primary appearance-none outline-none"
+    >
+      <option value="">{label}</option>
+      {players.map(player => (
+        <option
+          key={player.id}
+          value={player.id}
+          disabled={selectedPlayerIds.some(id => id === player.id && id !== value)}
+        >
+          {player.name}
+        </option>
+      ))}
+      {value && !players.some(player => player.id === value) && fallbackName && (
+        <option value={value}>{fallbackName} (Unsaved)</option>
+      )}
+    </select>
+  );
+
   const showDecidingSetOption = numSets === 3 || numSets === 5;
 
   return (
-    <div className="min-h-screen bg-iosBg pb-20">
-      <header className="sticky top-0 bg-iosBg/80 backdrop-blur-md px-4 pt-10 pb-4 flex justify-between items-center z-50">
-        <button onClick={onCancel} className="text-primary flex items-center gap-1 font-semibold text-lg">
-          <i className="fa-solid fa-chevron-left text-sm"></i> {initialConfig ? 'Edit Match' : 'Matches'}
-        </button>
-        <button 
-          onClick={handleStart} 
-          disabled={!canStart}
-          className={`font-semibold text-lg ${canStart ? 'text-primary' : 'text-iosGray opacity-40'}`}
-        >
-          {initialConfig ? 'Save Changes' : 'Start Match'}
-        </button>
+    <div className="min-h-[100dvh] bg-iosBg pb-20">
+      <header className="sticky top-0 z-50 flex items-center justify-between border-b border-iosDivider/20 bg-iosBg/90 px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-6 lg:pt-5">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
+          <button onClick={onCancel} className="flex min-w-0 items-center gap-1 text-base font-semibold text-primary sm:text-lg">
+            <i className="fa-solid fa-chevron-left shrink-0 text-sm"></i>
+            <span className="truncate">{initialConfig ? 'Edit Match' : 'Matches'}</span>
+          </button>
+          <button
+            onClick={handleStart}
+            disabled={!canStart}
+            className={`shrink-0 text-base font-semibold sm:text-lg ${canStart ? 'text-primary' : 'text-iosGray opacity-40'}`}
+          >
+            {initialConfig ? 'Save Changes' : 'Start Match'}
+          </button>
+        </div>
       </header>
 
-      <div className="px-4 space-y-6">
+      <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pt-2 sm:px-6">
         <section>
           <SectionLabel>Match Type</SectionLabel>
           <Card className="p-4">
             <SegmentedControl
               options={[{ label: 'Singles', value: 'Singles' }, { label: 'Doubles', value: 'Doubles' }]}
               value={matchType}
-              onChange={(v: any) => setMatchType(v)}
+              onChange={(v: any) => {
+                setMatchType(v);
+                onMatchTypeChange?.(v);
+                if (v === 'Singles' && serverId !== p1Id && serverId !== p2Id) chooseServer('');
+              }}
             />
           </Card>
         </section>
@@ -115,49 +202,97 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
             >
               Add New Player
             </button>
-            <div className="p-4 space-y-3">
-              <div className="relative">
-                <select 
-                  value={p1Id} 
-                  onChange={(e) => setP1Id(e.target.value)}
-                  className="w-full bg-[#E9E9EB] p-3.5 rounded-lg text-[16px] border-none focus:ring-1 focus:ring-primary appearance-none outline-none"
-                >
-                  <option value="">Player One</option>
-                  {players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  {p1Id && !players.find(p => p.id === p1Id) && initialConfig?.p1Name && (
-                    <option value={p1Id}>{initialConfig.p1Name} (Unsaved)</option>
-                  )}
-                </select>
-              </div>
-              <div className="relative">
-                <select 
-                  value={p2Id} 
-                  onChange={(e) => setP2Id(e.target.value)}
-                  className="w-full bg-[#E9E9EB] p-3.5 rounded-lg text-[16px] border-none focus:ring-1 focus:ring-primary appearance-none outline-none"
-                >
-                  <option value="">Player Two</option>
-                  {players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  {p2Id && !players.find(p => p.id === p2Id) && initialConfig?.p2Name && (
-                    <option value={p2Id}>{initialConfig.p2Name} (Unsaved)</option>
-                  )}
-                </select>
-              </div>
-              
-              <div className="flex bg-[#E9E9EB] p-1 rounded-lg">
-                 <button 
-                   onClick={() => p1Id && setServerId(p1Id)}
-                   className={`flex-1 py-2 text-xs font-semibold rounded-md transition-all ${serverId === p1Id ? 'bg-white shadow-sm' : 'text-black/60'}`}
-                 >
-                   {p1Id ? `${players.find(p=>p.id===p1Id)?.name} Serving` : 'Player 1 Serving'}
-                 </button>
-                 <button 
-                   onClick={() => p2Id && setServerId(p2Id)}
-                   className={`flex-1 py-2 text-xs font-semibold rounded-md transition-all ${serverId === p2Id ? 'bg-white shadow-sm' : 'text-black/60'}`}
-                 >
-                   {p2Id ? `${players.find(p=>p.id===p2Id)?.name} Serving` : 'Player 2 Serving'}
-                 </button>
-              </div>
+            <div className="p-4 space-y-4">
+              {matchType === 'Singles' ? (
+                <>
+                  {playerSelect(p1Id, setP1Id, 'Player One', initialConfig?.p1Name)}
+                  {playerSelect(p2Id, setP2Id, 'Player Two', initialConfig?.p2Name)}
+                  <div className="flex bg-[#E9E9EB] p-1 rounded-lg">
+                    {[p1Id, p2Id].map((id, index) => (
+                      <button
+                        type="button"
+                        key={id || index}
+                        onClick={() => id && chooseServer(id)}
+                        className={`flex-1 min-w-0 py-2 px-2 text-xs font-semibold rounded-md transition-all ${serverId === id && id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
+                      >
+                        <span className="block truncate">{id ? `${playerName(id, fallbackPlayerName(id))} Serving` : `Player ${index + 1} Serving`}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-primary/10 bg-primary/[0.03] p-3 space-y-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-primary">Team 1</p>
+                    {playerSelect(p1Id, setP1Id, 'Team 1, Player 1', initialConfig?.p1Name)}
+                    {playerSelect(p3Id, setP3Id, 'Team 1, Player 2', initialConfig?.p3Name)}
+                  </div>
+                  <div className="rounded-xl border border-iosDivider/40 bg-[#F7F7F9] p-3 space-y-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-iosGray">Team 2</p>
+                    {playerSelect(p2Id, setP2Id, 'Team 2, Player 1', initialConfig?.p2Name)}
+                    {playerSelect(p4Id, setP4Id, 'Team 2, Player 2', initialConfig?.p4Name)}
+                  </div>
+                <p className="px-1 text-[11px] font-medium leading-4 text-iosGray">
+                  Players rotate serves in the order shown within each team, starting with your selected first server.
+                </p>
+                  <div>
+                    <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-iosGray">First Server</p>
+                    <div className="grid grid-cols-2 gap-1 bg-[#E9E9EB] p-1 rounded-lg">
+                      {selectedPlayerIds.filter(Boolean).map((id, index) => (
+                        <button
+                          type="button"
+                          key={id}
+                          onClick={() => chooseServer(id)}
+                          className={`min-w-0 py-2 px-2 text-xs font-semibold rounded-md transition-all ${serverId === id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
+                        >
+                          <span className="block truncate">{playerName(id, fallbackPlayerName(id)) || `Player ${index + 1}`}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+              {!hasUniquePlayers && <p role="alert" className="text-sm font-semibold text-red-600">Each position must use a different player.</p>}
             </div>
+          </Card>
+        </section>
+
+        <section className="mt-6">
+          <SectionLabel>Starting Score</SectionLabel>
+          <Card className="p-4 space-y-4">
+            <SegmentedControl
+              options={[
+                { label: 'Start at 0-0', value: 'fresh' },
+                { label: 'Join Mid-Match', value: 'mid-match' },
+              ]}
+              value={startMidMatch ? 'mid-match' : 'fresh'}
+              onChange={value => setStartMidMatch(value === 'mid-match')}
+            />
+            {startMidMatch && (
+              <>
+                <p className="text-xs leading-5 text-iosGray">
+                  Enter the score you can see now. Earlier points will not be added to player statistics.
+                </p>
+                <ScoreEditor
+                  config={scoreValidationConfig}
+                  score={{ ...startingScore, servingPlayerId: serverId }}
+                  participants={selectedPlayerIds.filter(Boolean).map(id => ({
+                    id,
+                    name: playerName(id, fallbackPlayerName(id)) || 'Player',
+                  }))}
+                  sideOneLabel={matchType === 'Doubles'
+                    ? 'Team 1'
+                    : (playerName(p1Id, initialConfig?.p1Name) || 'Player 1')}
+                  sideTwoLabel={matchType === 'Doubles'
+                    ? 'Team 2'
+                    : (playerName(p2Id, initialConfig?.p2Name) || 'Player 2')}
+                  onChange={next => {
+                    setStartingScore(next);
+                    setServerId(next.servingPlayerId);
+                  }}
+                />
+              </>
+            )}
           </Card>
         </section>
 
@@ -167,14 +302,22 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
             <SegmentedControl
               options={[
                 { label: '1', value: 1 },
-                { label: '3', value: 3 },
-                { label: '5', value: 5 },
-                { label: 'Pro Set', value: 'Pro Set' },
-                { label: 'Fast4', value: 'Fast4' }
+                { label: membershipActive ? '3' : '3 🔒', value: 3 },
+                { label: membershipActive ? '5' : '5 🔒', value: 5 },
+                { label: membershipActive ? 'Pro Set' : 'Pro 🔒', value: 'Pro Set' },
+                { label: membershipActive ? 'Fast4' : 'Fast4 🔒', value: 'Fast4' }
               ]}
               value={numSets}
-              onChange={(v: any) => setNumSets(v)}
+              onChange={(value: any) => {
+                if (!membershipActive && value !== 1) onUpgrade?.();
+                else setNumSets(value);
+              }}
             />
+            {!membershipActive && (
+              <button type="button" onClick={onUpgrade} className="mt-3 w-full rounded-xl bg-primary/5 px-3 py-2 text-xs font-bold text-primary">
+                Free accounts can record 1 set. Tap a locked format to see membership options.
+              </button>
+            )}
           </Card>
         </section>
 
@@ -287,22 +430,22 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         <section className="mt-6">
            <SectionLabel>Match Details</SectionLabel>
            <Card className="divide-y divide-iosDivider/30">
-              <label className="flex items-center px-4 py-3 justify-between">
+              <label className="flex items-center justify-between gap-4 px-4 py-3">
                 <span className="text-[16px] font-medium">Description</span>
                 <input 
                   type="text" 
                   placeholder="Match Description"
-                  className="text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
+                  className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
-              <label className="flex items-center px-4 py-3 justify-between">
+              <label className="flex items-center justify-between gap-4 px-4 py-3">
                 <span className="text-[16px] font-medium">Round #</span>
                 <input 
                   type="text" 
                   placeholder="e.g. Final, R16"
-                  className="text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
+                  className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
                   value={round}
                   onChange={(e) => setRound(e.target.value)}
                 />
@@ -313,26 +456,33 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         <section className="mt-6 pb-12">
           <SectionLabel>Location and Weather</SectionLabel>
           <Card className="divide-y divide-iosDivider/30">
-            <button className="w-full p-4 text-center text-primary text-[16px] font-bold">Get Current Location and Weather</button>
-            <div className="flex items-center px-4 py-3 justify-between">
+            <button
+              type="button"
+              disabled
+              title="Automatic location and weather lookup is not connected yet."
+              className="w-full cursor-not-allowed p-4 text-center text-iosGray text-[15px] font-bold"
+            >
+              Location &amp; Weather Auto-fill — Coming Soon
+            </button>
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-[16px] font-medium">City</span>
-              <input type="text" placeholder="City" value={city} onChange={e=>setCity(e.target.value)} className="text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
+              <input type="text" placeholder="City" value={city} onChange={e=>setCity(e.target.value)} className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
             </div>
-            <div className="flex items-center px-4 py-3 justify-between">
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-[16px] font-medium">State</span>
-              <input type="text" placeholder="State" value={state} onChange={e=>setState(e.target.value)} className="text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
+              <input type="text" placeholder="State" value={state} onChange={e=>setState(e.target.value)} className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
             </div>
-            <div className="flex items-center px-4 py-3 justify-between">
+            <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Surface</span>
-              <SegmentedControl className="max-w-[180px]" options={[{label:'Hard', value:'Hard'}, {label:'Clay', value:'Clay'}, {label:'Grass', value:'Grass'}]} value={surface} onChange={(v: any) => setSurface(v)} />
+              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Hard', value:'Hard'}, {label:'Clay', value:'Clay'}, {label:'Grass', value:'Grass'}]} value={surface} onChange={(v: any) => setSurface(v)} />
             </div>
-            <div className="flex items-center px-4 py-3 justify-between">
+            <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Speed</span>
-              <SegmentedControl className="max-w-[180px]" options={[{label:'Slow', value:'Slow'}, {label:'Neutral', value:'Neutral'}, {label:'Fast', value:'Fast'}]} value={speed} onChange={(v: any) => setSpeed(v)} />
+              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Slow', value:'Slow'}, {label:'Neutral', value:'Neutral'}, {label:'Fast', value:'Fast'}]} value={speed} onChange={(v: any) => setSpeed(v)} />
             </div>
-            <div className="flex items-center px-4 py-3 justify-between">
+            <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Type</span>
-              <SegmentedControl className="max-w-[180px]" options={[{label:'Outdoor', value:'Outdoor'}, {label:'Indoor', value:'Indoor'}]} value={type} onChange={(v: any) => setType(v)} />
+              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Outdoor', value:'Outdoor'}, {label:'Indoor', value:'Indoor'}]} value={type} onChange={(v: any) => setType(v)} />
             </div>
           </Card>
         </section>

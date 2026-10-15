@@ -1,63 +1,91 @@
 
 import React from 'react';
 import { Tab } from '../types';
+import racketIcon from '../assets/racket-icon.png';
 
 interface LayoutProps {
   activeTab: Tab;
   setActiveTab: (tab: Tab) => void;
   children: React.ReactNode;
-  onSignOut: () => void;
 }
 
-const RacketIcon = ({ active }: { active: boolean }) => (
-  <svg width="27" height="27" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <defs>
-      <clipPath id="matches-racket-head">
-        <ellipse cx="16" cy="10" rx="7" ry="8.5" />
-      </clipPath>
-    </defs>
-    <g transform="rotate(38 16 16)" stroke={active ? '#0F5CCE' : '#8E8E93'} strokeLinecap="round" strokeLinejoin="round">
-      <ellipse cx="16" cy="10" rx="7" ry="8.5" strokeWidth="2.4" />
-      <g clipPath="url(#matches-racket-head)" strokeWidth="1" opacity="0.72">
-        <path d="M11 2v16M14.3 1v18M17.7 1v18M21 2v16" />
-        <path d="M9 6h14M9 10h14M9 14h14" />
-      </g>
-      <path d="M16 18.5V27" strokeWidth="2.8" />
-      <path d="M13.8 27h4.4v3h-4.4z" strokeWidth="2.2" />
-    </g>
-  </svg>
+const RacketIcon = () => (
+  <span
+    aria-hidden="true"
+    className="block h-7 w-7 bg-current"
+    style={{
+      WebkitMaskImage: `url(${racketIcon})`,
+      maskImage: `url(${racketIcon})`,
+      WebkitMaskRepeat: 'no-repeat',
+      maskRepeat: 'no-repeat',
+      WebkitMaskPosition: 'center',
+      maskPosition: 'center',
+      WebkitMaskSize: 'contain',
+      maskSize: 'contain',
+    }}
+  />
 );
 
-const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, onSignOut, children }) => {
+const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, children }) => {
+  const mainRef = React.useRef<HTMLElement>(null);
+
+  React.useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [activeTab]);
+
   return (
-    <div className="flex flex-col h-screen max-w-md mx-auto bg-iosBg overflow-hidden">
-      <main className="flex-1 overflow-y-auto pb-20">
+    <div className="mx-auto flex h-[100dvh] w-full max-w-[1440px] overflow-hidden bg-iosBg shadow-[0_0_40px_rgba(15,92,206,0.08)]">
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-iosDivider/30 bg-white px-4 py-6 lg:flex">
+        <div className="px-3 pb-8">
+          <div className="text-xs font-black uppercase tracking-[0.18em] text-primary">Next Tennis Pro</div>
+          <div className="mt-1 text-xl font-black tracking-tight text-black">Analytics</div>
+        </div>
+        <nav className="space-y-2" aria-label="Primary navigation">
+          <button type="button" onClick={() => setActiveTab(Tab.Matches)}
+            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Matches ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
+            <RacketIcon /><span>Matches</span>
+          </button>
+          <button type="button" onClick={() => setActiveTab(Tab.Players)}
+            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Players ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
+            <i className="fa-solid fa-users w-7 text-center text-lg" aria-hidden="true" /><span>Players</span>
+          </button>
+          <button type="button" onClick={() => setActiveTab(Tab.Account)}
+            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Account ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
+            <i className="fa-solid fa-circle-user w-7 text-center text-lg" aria-hidden="true" /><span>Account</span>
+          </button>
+        </nav>
+      </aside>
+
+      <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
         {children}
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 backdrop-blur-md border-t border-iosDivider/30 flex justify-around items-center h-20 pb-6 z-50">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 flex min-h-20 items-start justify-around border-t border-iosDivider/30 bg-white/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden" aria-label="Primary navigation">
         <button
+          type="button"
           onClick={() => setActiveTab(Tab.Matches)}
-          className={`flex flex-col items-center gap-1.5 w-full transition-all duration-200 ${activeTab === Tab.Matches ? 'text-primary' : 'text-iosGray'}`}
+          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Matches ? 'text-primary' : 'text-iosGray'}`}
         >
           <div className="mb-0.5">
-            <RacketIcon active={activeTab === Tab.Matches} />
+            <RacketIcon />
           </div>
           <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Matches ? 'opacity-100' : 'opacity-60'}`}>Matches</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab(Tab.Players)}
-          className={`flex flex-col items-center gap-1.5 w-full transition-all duration-200 ${activeTab === Tab.Players ? 'text-primary' : 'text-iosGray'}`}
+          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Players ? 'text-primary' : 'text-iosGray'}`}
         >
           <i className={`fa-solid fa-users text-xl ${activeTab === Tab.Players ? 'opacity-100' : 'opacity-40'}`}></i>
           <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Players ? 'opacity-100' : 'opacity-60'}`}>Players</span>
         </button>
         <button
-          onClick={onSignOut}
-          className="flex flex-col items-center gap-1.5 w-full text-iosGray hover:text-[#FF3B30] active:scale-95 transition-all duration-200"
+          type="button"
+          onClick={() => setActiveTab(Tab.Account)}
+          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Account ? 'text-primary' : 'text-iosGray'}`}
         >
-          <i className="fa-solid fa-right-from-bracket text-xl opacity-60"></i>
-          <span className="text-[10px] font-black uppercase tracking-widest opacity-60">Logout</span>
+          <i className={`fa-solid fa-circle-user text-xl ${activeTab === Tab.Account ? 'opacity-100' : 'opacity-40'}`}></i>
+          <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Account ? 'opacity-100' : 'opacity-60'}`}>Account</span>
         </button>
       </nav>
     </div>

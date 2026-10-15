@@ -1,22 +1,30 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Player } from '../types';
+import { Match, Player } from '../types';
 import { Card, Header } from '../components/UI';
+import { buildPlayerProgress } from '../logic/playerProgress';
+import PlayerProgressView from './PlayerProgressView';
 
 interface PlayersViewProps {
   players: Player[];
+  matches: Match[];
+  membershipActive: boolean;
   onAddPlayer: () => void;
   onEditPlayer: (player: Player) => void;
   onDeletePlayer: (id: string) => void;
+  onUpgrade: () => void;
 }
 
 const PlayerListItem: React.FC<{
   player: Player;
-  onEdit: () => void;
+  matches: Match[];
+  membershipActive: boolean;
+  onOpen: () => void;
   onDelete: () => void;
-}> = ({ player, onEdit, onDelete }) => {
+}> = ({ player, matches, membershipActive, onOpen, onDelete }) => {
   const [isOpen, setIsOpen] = React.useState(false);
+  const progress = React.useMemo(() => buildPlayerProgress(player.id, matches), [player.id, matches]);
 
   return (
     <div className="relative overflow-hidden group rounded-xl select-none">
@@ -51,7 +59,7 @@ const PlayerListItem: React.FC<{
           if (isOpen) {
             setIsOpen(false);
           } else {
-            onEdit();
+            onOpen();
           }
         }}
       >
@@ -62,36 +70,66 @@ const PlayerListItem: React.FC<{
           <div className="flex-1 min-w-0">
             <h3 className="text-xl font-bold text-black truncate">{player.name}</h3>
             {player.team && <p className="text-[12px] text-iosGray font-semibold tracking-wide uppercase opacity-75 truncate">{player.team}</p>}
-            <div className="flex gap-4 text-sm text-iosGray mt-2">
-              <div>
-                <div className="text-[10px] uppercase font-black tracking-tight opacity-50">UTR</div>
-                <div className="text-black font-bold">{player.utrRating.toFixed(1)}</div>
+            {membershipActive ? (
+              <div className="flex gap-5 text-sm text-iosGray mt-2">
+                <div>
+                  <div className="text-[10px] uppercase font-black tracking-tight opacity-50">Recorded</div>
+                  <div className="text-black font-bold">{progress.matches} {progress.matches === 1 ? 'match' : 'matches'}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase font-black tracking-tight opacity-50">Record</div>
+                  <div className="text-black font-semibold">{progress.matches > 0 ? `${progress.wins}-${progress.losses}` : 'No data'}</div>
+                </div>
               </div>
-              <div>
-                <div className="text-[10px] uppercase font-black tracking-tight opacity-50">Hand / Backhand</div>
-                <div className="text-black font-semibold">{player.hittingArm} / {player.backhand === 'One-Handed' ? '1H' : '2H'}</div>
+            ) : (
+              <div className="mt-2 text-sm font-semibold text-iosGray">
+                UTR {player.utrRating.toFixed(1)} <span className="px-1 text-iosDivider">|</span> {player.hittingArm}-handed
               </div>
-            </div>
+            )}
           </div>
+          <i className="fa-solid fa-chevron-right text-xs text-iosGray/60" aria-hidden="true"></i>
         </Card>
       </motion.div>
     </div>
   );
 };
 
-const PlayersView: React.FC<PlayersViewProps> = ({ players, onAddPlayer, onEditPlayer, onDeletePlayer }) => {
+const PlayersView: React.FC<PlayersViewProps> = ({
+  players,
+  matches,
+  membershipActive,
+  onAddPlayer,
+  onEditPlayer,
+  onDeletePlayer,
+  onUpgrade,
+}) => {
+  const [selectedPlayerId, setSelectedPlayerId] = React.useState<string | null>(null);
   const savedPlayers = players.filter(p => p.isSaved);
+  const selectedPlayer = savedPlayers.find(player => player.id === selectedPlayerId);
+
+  if (selectedPlayer) {
+    return (
+      <PlayerProgressView
+        player={selectedPlayer}
+        progress={buildPlayerProgress(selectedPlayer.id, matches)}
+        membershipActive={membershipActive}
+        onBack={() => setSelectedPlayerId(null)}
+        onEdit={() => onEditPlayer(selectedPlayer)}
+        onUpgrade={onUpgrade}
+      />
+    );
+  }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-[100dvh]">
       <Header 
         title="Players" 
         rightAction={<button onClick={onAddPlayer} aria-label="Add player"><i className="fa-solid fa-plus"></i></button>} 
       />
       
-      <div className="p-4 space-y-4">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2">
         {savedPlayers.length === 0 ? (
-          <div className="text-center py-20 text-iosGray">
+          <div className="py-20 text-center text-iosGray md:col-span-2">
             <p>No players saved.</p>
             <button onClick={onAddPlayer} className="mt-4 text-primary font-semibold">Create your first player profile</button>
           </div>
@@ -106,8 +144,10 @@ const PlayersView: React.FC<PlayersViewProps> = ({ players, onAddPlayer, onEditP
                 layout
               >
                 <PlayerListItem 
-                  player={player} 
-                  onEdit={() => onEditPlayer(player)}
+                  player={player}
+                  matches={matches}
+                  membershipActive={membershipActive}
+                  onOpen={() => setSelectedPlayerId(player.id)}
                   onDelete={() => onDeletePlayer(player.id)}
                 />
               </motion.div>
@@ -115,7 +155,7 @@ const PlayersView: React.FC<PlayersViewProps> = ({ players, onAddPlayer, onEditP
           </AnimatePresence>
         )}
       </div>
-      <div className="h-24" /> {/* Spacer for bottom navigation */}
+      <div className="h-4 lg:h-8" />
     </div>
   );
 };

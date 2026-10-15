@@ -1,0 +1,11 @@
+[functions.billplz-membership]
+verify_jwt = true
+
+[functions.billplz-webhook]
+verify_jwt = false
+
+[functions.analytics-access]
+verify_jwt = true
+
+[functions.sso-redeem]
+verify_jwt = false

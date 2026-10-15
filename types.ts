@@ -12,6 +12,7 @@ export type CourtSpeed = 'Slow' | 'Neutral' | 'Fast';
 export type CourtType = 'Indoor' | 'Outdoor';
 export type ScoringType = 'Simple' | 'Shot Stats';
 export type DecidingSetFormat = 'Full Set' | 'Super Tiebreak';
+export type MatchType = 'Singles' | 'Doubles';
 
 export interface Player {
   id: string;
@@ -47,11 +48,45 @@ export interface Point {
   };
 }
 
+export interface SetScore {
+  p1: number;
+  p2: number;
+}
+
+/**
+ * A real scoreboard state entered by a coach. It is deliberately stored
+ * separately from recorded points so joining a match late does not invent
+ * rallies or distort the match statistics.
+ */
+export interface ScoreSnapshot {
+  p1Points: string;
+  p2Points: string;
+  p1Games: number;
+  p2Games: number;
+  p1Sets: number;
+  p2Sets: number;
+  setHistory: SetScore[];
+  servingPlayerId: string;
+  isTieBreak: boolean;
+  isSuperTieBreak: boolean;
+}
+
+export interface ScoreAdjustment {
+  /** Number of recorded points before this correction takes effect. */
+  afterPoint: number;
+  score: ScoreSnapshot;
+}
+
 export interface MatchConfig {
+  matchType?: MatchType;
   p1Id: string;
   p2Id: string;
+  p3Id?: string;
+  p4Id?: string;
   p1Name?: string;
   p2Name?: string;
+  p3Name?: string;
+  p4Name?: string;
   initialServerId: string;
   scoringType: ScoringType;
   adScoring: boolean;
@@ -72,6 +107,8 @@ export interface MatchConfig {
   trackServe?: boolean;
   trackShotPlacement?: boolean;
   trackErrorType?: boolean;
+  initialScore?: ScoreSnapshot;
+  scoreAdjustments?: ScoreAdjustment[];
 }
 
 export interface Match {
@@ -84,8 +121,19 @@ export interface Match {
   notes?: string;
 }
 
+export type MembershipPlan = 'free' | 'member';
+export type MembershipStatus = 'inactive' | 'pending' | 'active' | 'past_due' | 'cancelled';
+
+export interface Membership {
+  plan: MembershipPlan;
+  status: MembershipStatus;
+  provider: 'billplz' | 'billplz_demo' | 'promotion' | 'referral' | null;
+  currentPeriodEnd: string | null;
+}
+
 export enum Tab {
   Matches = 'Matches',
   Players = 'Players',
+  Account = 'Account',
   Active = 'Active'
 }

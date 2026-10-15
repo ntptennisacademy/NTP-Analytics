@@ -1,11 +1,40 @@
-import { Point, MatchConfig, Outcome, ShotKind, ShotLocation, ErrorType } from '../types';
+import type { Point, MatchConfig, Outcome, ShotKind, ShotLocation, ErrorType, ScoreSnapshot, SetScore } from '../types.ts';
+
+export type MatchSide = 'p1' | 'p2';
+
+export function getTeamPlayerIds(config: MatchConfig, side: MatchSide): string[] {
+  const ids = side === 'p1'
+    ? [config.p1Id, config.p3Id]
+    : [config.p2Id, config.p4Id];
+  return ids.filter((id): id is string => Boolean(id));
+}
+
+export function getPlayerSide(config: MatchConfig, playerId: string): MatchSide {
+  return getTeamPlayerIds(config, 'p1').includes(playerId) ? 'p1' : 'p2';
+}
+
+export function getServeOrder(config: MatchConfig): string[] {
+  const team1 = getTeamPlayerIds(config, 'p1');
+  const team2 = getTeamPlayerIds(config, 'p2');
+  if (config.matchType !== 'Doubles' || team1.length < 2 || team2.length < 2) {
+    return config.initialServerId === config.p2Id
+      ? [config.p2Id, config.p1Id]
+      : [config.p1Id, config.p2Id];
+  }
+
+  const firstTeam = team1.includes(config.initialServerId) ? team1 : team2;
+  const secondTeam = firstTeam === team1 ? team2 : team1;
+  const firstPartner = firstTeam.find(id => id !== config.initialServerId)!;
+  return [config.initialServerId, secondTeam[0], firstPartner, secondTeam[1]];
+}
+
+function nextServer(config: MatchConfig, currentServerId: string): string {
+  const order = getServeOrder(config);
+  const currentIndex = order.indexOf(currentServerId);
+  return order[(currentIndex < 0 ? 0 : currentIndex + 1) % order.length];
+}
 
 export const POINT_VALUES = ['0', '15', '30', '40', 'Ad'];
-
-export interface SetScore {
-  p1: number;
-  p2: number;
-}
 
 export interface CurrentScore {
   p1Points: string;
@@ -23,6 +52,40 @@ export interface CurrentScore {
   isSuperTieBreak: boolean;
 }
 
+export function scoreFromSnapshot(snapshot: ScoreSnapshot): CurrentScore {
+  return {
+    ...snapshot,
+    setHistory: snapshot.setHistory.map(set => ({ ...set })),
+    isGameOver: false,
+    isSetOver: false,
+    isMatchOver: false,
+  };
+}
+
+export function getInitialScore(config: MatchConfig): CurrentScore {
+  if (config.initialScore) return scoreFromSnapshot(config.initialScore);
+  return {
+    p1Points: '0', p2Points: '0', p1Games: 0, p2Games: 0, p1Sets: 0, p2Sets: 0,
+    setHistory: [], servingPlayerId: config.initialServerId, isGameOver: false,
+    isSetOver: false, isMatchOver: false, isTieBreak: false, isSuperTieBreak: false,
+  };
+}
+
+export function toScoreSnapshot(score: CurrentScore): ScoreSnapshot {
+  return {
+    p1Points: score.p1Points,
+    p2Points: score.p2Points,
+    p1Games: score.p1Games,
+    p2Games: score.p2Games,
+    p1Sets: score.p1Sets,
+    p2Sets: score.p2Sets,
+    setHistory: score.setHistory.map(set => ({ ...set })),
+    servingPlayerId: score.servingPlayerId,
+    isTieBreak: score.isTieBreak,
+    isSuperTieBreak: score.isSuperTieBreak,
+  };
+}
+
 export function calculateNewScore(
   current: CurrentScore,
   winnerId: string,
@@ -31,7 +94,7 @@ export function calculateNewScore(
   config: MatchConfig
 ): CurrentScore {
   let { p1Points, p2Points, p1Games, p2Games, p1Sets, p2Sets, servingPlayerId, setHistory, isTieBreak, isSuperTieBreak } = current;
-  const isP1 = winnerId === p1Id;
+  const isP1 = getPlayerSide(config, winnerId) === 'p1';
   
   if (isTieBreak) {
     let p1P = parseInt(p1Points) || 0;
@@ -46,12 +109,12 @@ export function calculateNewScore(
       let finalP2Games = p2Games;
       if (isP1) finalP1Games++; else finalP2Games++;
       
-      return awardSet({ ...current, p1Points: p1P.toString(), p2Points: p2P.toString(), p1Games: finalP1Games, p2Games: finalP2Games }, isP1 ? p1Id : p2Id, p1Id, p2Id, config, true);
+      return awardSet({ ...current, p1Points: p1P.toString(), p2Points: p2P.toString(), p1Games: finalP1Games, p2Games: finalP2Games }, isP1 ? 'p1' : 'p2', config, true);
     }
     
     const totalPoints = p1P + p2P;
     if (totalPoints % 2 === 1) {
-       servingPlayerId = (servingPlayerId === p1Id) ? p2Id : p1Id;
+       servingPlayerId = nextServer(config, servingPlayerId);
     }
     return { ...current, p1Points: p1P.toString(), p2Points: p2P.toString(), servingPlayerId };
   }
@@ -61,9 +124,9 @@ export function calculateNewScore(
       if (p1Points === '40') {
         if (p2Points === 'Ad') p2Points = '40';
         else if (p2Points === '40') p1Points = 'Ad';
-        else return awardGame(current, p1Id, p1Id, p2Id, config);
+        else return awardGame(current, 'p1', config);
       } else if (p1Points === 'Ad') {
-        return awardGame(current, p1Id, p1Id, p2Id, config);
+        return awardGame(current, 'p1', config);
       } else {
         p1Points = nextPoint(p1Points);
       }
@@ -71,19 +134,19 @@ export function calculateNewScore(
       if (p2Points === '40') {
         if (p1Points === 'Ad') p1Points = '40';
         else if (p1Points === '40') p2Points = 'Ad';
-        else return awardGame(current, p2Id, p1Id, p2Id, config);
+        else return awardGame(current, 'p2', config);
       } else if (p2Points === 'Ad') {
-        return awardGame(current, p2Id, p1Id, p2Id, config);
+        return awardGame(current, 'p2', config);
       } else {
         p2Points = nextPoint(p2Points);
       }
     }
   } else {
     if (isP1) {
-      if (p1Points === '40') return awardGame(current, p1Id, p1Id, p2Id, config);
+      if (p1Points === '40') return awardGame(current, 'p1', config);
       p1Points = nextPoint(p1Points);
     } else {
-      if (p2Points === '40') return awardGame(current, p2Id, p1Id, p2Id, config);
+      if (p2Points === '40') return awardGame(current, 'p2', config);
       p2Points = nextPoint(p2Points);
     }
   }
@@ -97,13 +160,13 @@ function nextPoint(p: string): string {
   return '0';
 }
 
-function awardGame(current: CurrentScore, winnerId: string, p1Id: string, p2Id: string, config: MatchConfig): CurrentScore {
+function awardGame(current: CurrentScore, winnerSide: MatchSide, config: MatchConfig): CurrentScore {
   let { p1Games, p2Games, servingPlayerId } = current;
-  if (winnerId === p1Id) p1Games++; else p2Games++;
+  if (winnerSide === 'p1') p1Games++; else p2Games++;
   
   const p1Points = '0';
   const p2Points = '0';
-  const nextServingPlayerId = servingPlayerId === p1Id ? p2Id : p1Id;
+  const nextServingPlayerId = nextServer(config, servingPlayerId);
   const gamesNeeded = config.gamesPerSet;
 
   const updatedWithGame: CurrentScore = {
@@ -120,17 +183,17 @@ function awardGame(current: CurrentScore, winnerId: string, p1Id: string, p2Id: 
   }
 
   if (p1Games >= gamesNeeded && (Math.abs(p1Games - p2Games) >= 2 || (!config.tieBreak && p1Games > gamesNeeded))) {
-    return awardSet(updatedWithGame, p1Id, p1Id, p2Id, config, false);
+    return awardSet(updatedWithGame, 'p1', config, false);
   } else if (p2Games >= gamesNeeded && (Math.abs(p2Games - p1Games) >= 2 || (!config.tieBreak && p2Games > gamesNeeded))) {
-    return awardSet(updatedWithGame, p2Id, p1Id, p2Id, config, false);
+    return awardSet(updatedWithGame, 'p2', config, false);
   }
 
   return updatedWithGame;
 }
 
-function awardSet(current: CurrentScore, winnerId: string, p1Id: string, p2Id: string, config: MatchConfig, viaTieBreak: boolean): CurrentScore {
+function awardSet(current: CurrentScore, winnerSide: MatchSide, config: MatchConfig, viaTieBreak: boolean): CurrentScore {
   let { p1Games, p2Games, p1Sets, p2Sets, setHistory, servingPlayerId } = current;
-  if (winnerId === p1Id) p1Sets++; else p2Sets++;
+  if (winnerSide === 'p1') p1Sets++; else p2Sets++;
   const newHistory = [...setHistory, { p1: p1Games, p2: p2Games }];
   
   const setsToWinCount = typeof config.setsToWin === 'number' ? Math.ceil(config.setsToWin / 2) : 1;
@@ -159,13 +222,22 @@ function awardSet(current: CurrentScore, winnerId: string, p1Id: string, p2Id: s
 }
 
 export function getScoreDetails(points: Point[], config: MatchConfig): CurrentScore {
-  let current: CurrentScore = {
-    p1Points: '0', p2Points: '0', p1Games: 0, p2Games: 0, p1Sets: 0, p2Sets: 0,
-    setHistory: [], servingPlayerId: config.initialServerId, isGameOver: false, isSetOver: false, isMatchOver: false, isTieBreak: false, isSuperTieBreak: false
-  };
-  points.forEach(p => {
-    current = calculateNewScore(current, p.winnerId, config.p1Id, config.p2Id, config);
-  });
+  let current = getInitialScore(config);
+  const adjustments = [...(config.scoreAdjustments || [])]
+    .filter(adjustment => adjustment.afterPoint >= 0 && adjustment.afterPoint <= points.length)
+    .sort((a, b) => a.afterPoint - b.afterPoint);
+  let adjustmentIndex = 0;
+
+  for (let pointIndex = 0; pointIndex <= points.length; pointIndex += 1) {
+    while (adjustmentIndex < adjustments.length && adjustments[adjustmentIndex].afterPoint === pointIndex) {
+      current = scoreFromSnapshot(adjustments[adjustmentIndex].score);
+      adjustmentIndex += 1;
+    }
+    if (pointIndex < points.length) {
+      const point = points[pointIndex];
+      current = calculateNewScore(current, point.winnerId, config.p1Id, config.p2Id, config);
+    }
+  }
   return current;
 }
 
@@ -202,11 +274,14 @@ export interface ShotStatRow {
   p2: number;
 }
 
-export function calculateStats(points: Point[], p1Id: string, p2Id: string) {
-  const getStats = (playerId: string) => {
-    const opponentId = playerId === p1Id ? p2Id : p1Id;
-    const servicePoints = points.filter(p => p.serverPlayerId === playerId);
-    const returnPoints = points.filter(p => p.serverPlayerId === opponentId);
+export function calculateStats(points: Point[], p1Players: string | string[], p2Players: string | string[]) {
+  const p1Ids = Array.isArray(p1Players) ? p1Players : [p1Players];
+  const p2Ids = Array.isArray(p2Players) ? p2Players : [p2Players];
+
+  const getStats = (playerIds: string[], opponentIds: string[]) => {
+    const servicePoints = points.filter(p => playerIds.includes(p.serverPlayerId));
+    const returnPoints = points.filter(p => opponentIds.includes(p.serverPlayerId));
+    const wonByTeam = (point: Point) => playerIds.includes(point.winnerId);
     
     const firstServesInCount = servicePoints.filter(p => p.serveNumber === 1 && p.outcome !== 'Double Fault').length;
     const firstServesTotalCount = servicePoints.length; 
@@ -219,14 +294,14 @@ export function calculateStats(points: Point[], p1Id: string, p2Id: string) {
       pct: total > 0 ? (won / total) * 100 : 0
     });
 
-    const firstServePointsWonCount = servicePoints.filter(p => p.serveNumber === 1 && p.winnerId === playerId).length;
+    const firstServePointsWonCount = servicePoints.filter(p => p.serveNumber === 1 && wonByTeam(p)).length;
     const firstServePointsTotalCount = servicePoints.filter(p => p.serveNumber === 1).length;
-    const secondServePointsWonCount = servicePoints.filter(p => p.serveNumber === 2 && p.winnerId === playerId).length;
+    const secondServePointsWonCount = servicePoints.filter(p => p.serveNumber === 2 && wonByTeam(p)).length;
     const secondServePointsTotalCount = servicePoints.filter(p => p.serveNumber === 2).length;
 
     const isBP = (p: Point, serverId: string) => {
       const s = p.scoreAtStart;
-      const isP1Serving = serverId === p1Id;
+      const isP1Serving = p1Ids.includes(serverId);
       if (isP1Serving) {
         return (s.p2Points === '40' && s.p1Points !== '40' && s.p1Points !== 'Ad') || (s.p2Points === 'Ad');
       } else {
@@ -234,53 +309,55 @@ export function calculateStats(points: Point[], p1Id: string, p2Id: string) {
       }
     };
 
-    const opponentBPOpps = servicePoints.filter(p => isBP(p, playerId));
-    const breakPointsSavedCount = opponentBPOpps.filter(p => p.winnerId === playerId).length;
-    const firstReturnPointsWonCount = returnPoints.filter(p => p.serveNumber === 1 && p.winnerId === playerId).length;
+    const opponentBPOpps = servicePoints.filter(p => isBP(p, p.serverPlayerId));
+    const breakPointsSavedCount = opponentBPOpps.filter(wonByTeam).length;
+    const firstReturnPointsWonCount = returnPoints.filter(p => p.serveNumber === 1 && wonByTeam(p)).length;
     const firstReturnPointsTotalCount = returnPoints.filter(p => p.serveNumber === 1).length;
-    const secondReturnPointsWonCount = returnPoints.filter(p => p.serveNumber === 2 && p.winnerId === playerId).length;
+    const secondReturnPointsWonCount = returnPoints.filter(p => p.serveNumber === 2 && wonByTeam(p)).length;
     const secondReturnPointsTotalCount = returnPoints.filter(p => p.serveNumber === 2).length;
-    const myBPOpps = returnPoints.filter(p => isBP(p, opponentId));
-    const breakPointsWonCount = myBPOpps.filter(p => p.winnerId === playerId).length;
+    const myBPOpps = returnPoints.filter(p => isBP(p, p.serverPlayerId));
+    const breakPointsWonCount = myBPOpps.filter(wonByTeam).length;
 
     return {
       firstServePercentage: createDetailed(firstServesInCount, firstServesTotalCount),
       secondServePercentage: createDetailed(secondServesInCount, secondServesTotalCount),
-      aces: points.filter(p => p.winnerId === playerId && p.outcome === 'Ace').length,
-      doubleFaults: points.filter(p => p.loserId === playerId && p.outcome === 'Double Fault').length,
-      winners: points.filter(p => p.winnerId === playerId && p.outcome === 'Winner').length,
-      unforcedErrors: points.filter(p => p.loserId === playerId && p.outcome === 'Unforced Error').length,
-      forcedErrors: points.filter(p => p.loserId === playerId && p.outcome === 'Forced Error').length,
+      aces: points.filter(p => playerIds.includes(p.winnerId) && p.outcome === 'Ace').length,
+      doubleFaults: points.filter(p => playerIds.includes(p.loserId) && p.outcome === 'Double Fault').length,
+      winners: points.filter(p => playerIds.includes(p.winnerId) && p.outcome === 'Winner').length,
+      unforcedErrors: points.filter(p => playerIds.includes(p.loserId) && p.outcome === 'Unforced Error').length,
+      forcedErrors: points.filter(p => playerIds.includes(p.loserId) && p.outcome === 'Forced Error').length,
       firstServePointsWon: createDetailed(firstServePointsWonCount, firstServePointsTotalCount),
       secondServePointsWon: createDetailed(secondServePointsWonCount, secondServePointsTotalCount),
       breakPointsSaved: createDetailed(breakPointsSavedCount, opponentBPOpps.length),
       firstReturnPointsWon: createDetailed(firstReturnPointsWonCount, firstReturnPointsTotalCount),
       secondReturnPointsWon: createDetailed(secondReturnPointsWonCount, secondReturnPointsTotalCount),
       breakPointsWon: createDetailed(breakPointsWonCount, myBPOpps.length),
-      totalPointsWon: points.filter(p => p.winnerId === playerId).length,
-      pointsWonPct: points.length > 0 ? (points.filter(p => p.winnerId === playerId).length / points.length) * 100 : 0,
+      totalPointsWon: points.filter(wonByTeam).length,
+      pointsWonPct: points.length > 0 ? (points.filter(wonByTeam).length / points.length) * 100 : 0,
       touches04: createDetailed(
-        points.filter(p => p.winnerId === playerId && p.rallyLength <= 4).length,
+        points.filter(p => wonByTeam(p) && p.rallyLength <= 4).length,
         points.filter(p => p.rallyLength <= 4).length
       ),
       touches58: createDetailed(
-        points.filter(p => p.winnerId === playerId && p.rallyLength >= 5 && p.rallyLength <= 8).length,
+        points.filter(p => wonByTeam(p) && p.rallyLength >= 5 && p.rallyLength <= 8).length,
         points.filter(p => p.rallyLength >= 5 && p.rallyLength <= 8).length
       ),
       touches9plus: createDetailed(
-        points.filter(p => p.winnerId === playerId && p.rallyLength >= 9).length,
+        points.filter(p => wonByTeam(p) && p.rallyLength >= 9).length,
         points.filter(p => p.rallyLength >= 9).length
       )
     };
   };
 
   return {
-    p1: getStats(p1Id),
-    p2: getStats(p2Id)
+    p1: getStats(p1Ids, p2Ids),
+    p2: getStats(p2Ids, p1Ids)
   };
 }
 
-export function calculateShotBreakdown(points: Point[], p1Id: string, p2Id: string, outcomeType: Outcome): ShotStatRow[] {
+export function calculateShotBreakdown(points: Point[], p1Players: string | string[], p2Players: string | string[], outcomeType: Outcome): ShotStatRow[] {
+  const p1Ids = Array.isArray(p1Players) ? p1Players : [p1Players];
+  const p2Ids = Array.isArray(p2Players) ? p2Players : [p2Players];
   const rows: ShotStatRow[] = [];
   const relevantPoints = points.filter(p => p.outcome === outcomeType);
   const shotKeys = [
@@ -300,7 +377,7 @@ export function calculateShotBreakdown(points: Point[], p1Id: string, p2Id: stri
 
   shotKeys.forEach(k => {
     const p1Count = relevantPoints.filter(p => {
-      const isRelevant = (outcomeType === 'Winner' || outcomeType === 'Ace') ? p.winnerId === p1Id : p.loserId === p1Id;
+      const isRelevant = (outcomeType === 'Winner' || outcomeType === 'Ace') ? p1Ids.includes(p.winnerId) : p1Ids.includes(p.loserId);
       if (!isRelevant) return false;
       const sideMatch = !k.side || p.shotSide === k.side;
       const kindMatch = !k.kind || p.shotKind === k.kind || (k.kind === 'Regular' && !p.shotKind);
@@ -308,7 +385,7 @@ export function calculateShotBreakdown(points: Point[], p1Id: string, p2Id: stri
     }).length;
 
     const p2Count = relevantPoints.filter(p => {
-      const isRelevant = (outcomeType === 'Winner' || outcomeType === 'Ace') ? p.winnerId === p2Id : p.loserId === p2Id;
+      const isRelevant = (outcomeType === 'Winner' || outcomeType === 'Ace') ? p2Ids.includes(p.winnerId) : p2Ids.includes(p.loserId);
       if (!isRelevant) return false;
       const sideMatch = !k.side || p.shotSide === k.side;
       const kindMatch = !k.kind || p.shotKind === k.kind || (k.kind === 'Regular' && !p.shotKind);
@@ -320,13 +397,13 @@ export function calculateShotBreakdown(points: Point[], p1Id: string, p2Id: stri
     }
   });
 
-  const totalP1 = relevantPoints.filter(p => (outcomeType === 'Winner' || outcomeType === 'Ace') ? p.winnerId === p1Id : p.loserId === p1Id).length;
-  const totalP2 = relevantPoints.filter(p => (outcomeType === 'Winner' || outcomeType === 'Ace') ? p.winnerId === p2Id : p.loserId === p2Id).length;
+  const totalP1 = relevantPoints.filter(p => (outcomeType === 'Winner' || outcomeType === 'Ace') ? p1Ids.includes(p.winnerId) : p1Ids.includes(p.loserId)).length;
+  const totalP2 = relevantPoints.filter(p => (outcomeType === 'Winner' || outcomeType === 'Ace') ? p2Ids.includes(p.winnerId) : p2Ids.includes(p.loserId)).length;
   rows.push({ label: 'Total', p1: totalP1, p2: totalP2 });
   return rows;
 }
 
-export function calculateServePlacementStats(points: Point[], playerId: string) {
+export function calculateServePlacementStats(points: Point[], playerId: string, scoringTeamIds: string[] = [playerId]) {
   const servicePoints = points.filter(p => p.serverPlayerId === playerId && p.servePlacement);
   
   const stats: any = {
@@ -340,7 +417,7 @@ export function calculateServePlacementStats(points: Point[], playerId: string) 
     if (!stats[court]) stats[court] = { T: { total: 0, won: 0, aces: 0 }, Body: { total: 0, won: 0, aces: 0 }, Wide: { total: 0, won: 0, aces: 0 } };
     
     stats[court][placement].total++;
-    if (p.winnerId === playerId) {
+    if (scoringTeamIds.includes(p.winnerId)) {
       stats[court][placement].won++;
     }
     if (p.winnerId === playerId && p.outcome === 'Ace') {
@@ -365,7 +442,7 @@ export function getCourtSide(p: Point): 'Deuce' | 'Ad' {
   return total % 2 === 0 ? 'Deuce' : 'Ad';
 }
 
-export function calculateServeTypeStats(points: Point[], playerId: string) {
+export function calculateServeTypeStats(points: Point[], playerId: string, scoringTeamIds: string[] = [playerId]) {
   const servicePoints = points.filter(p => p.serverPlayerId === playerId && p.serveType);
   const types: ('Flat' | 'Slice' | 'Kick')[] = ['Flat', 'Slice', 'Kick'];
   
@@ -374,7 +451,7 @@ export function calculateServeTypeStats(points: Point[], playerId: string) {
     const pts = servicePoints.filter(p => p.serveType === t);
     stats[t] = {
       total: pts.length,
-      won: pts.filter(p => p.winnerId === playerId).length,
+      won: pts.filter(p => scoringTeamIds.includes(p.winnerId)).length,
       aces: pts.filter(p => p.outcome === 'Ace').length
     };
   });
@@ -442,7 +519,7 @@ export function getPointDescription(p: Point, players: {id: string, name: string
 export function isWinningPointOfGame(p: Point, config: MatchConfig): boolean {
   const s = p.scoreAtStart;
   const winnerId = p.winnerId;
-  const isP1 = winnerId === config.p1Id;
+  const isP1 = getPlayerSide(config, winnerId) === 'p1';
   if (config.adScoring) {
     if (isP1) {
       // P1 wins game if: (Has 40 AND P2 does not have 40 or Ad) OR (P1 has Ad)
