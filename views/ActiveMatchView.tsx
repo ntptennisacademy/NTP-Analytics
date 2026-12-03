@@ -271,11 +271,20 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     const showDetailedServe = showAdvanced && config.trackServe;
     const showDetailedShot = showAdvanced && config.trackShotPlacement;
     const showDetailedError = showAdvanced && config.trackErrorType;
+    const printStylesheet = includePrintControls
+      ? `<link id="ntp-report-styles" rel="stylesheet" href="${escapeHtml(new URL('/report.css', window.location.origin).href)}">`
+      : '';
+    const renderProgressBar = (percentage: number) => includePrintControls
+      ? `<progress class="analysis-progress" max="100" value="${Math.max(0, Math.min(100, percentage))}">${percentage.toFixed(0)}%</progress>`
+      : `<div class="bar-container"><div class="bar-fill" style="width: ${percentage}%"></div></div>`;
 
     return `
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
       <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${escapeHtml(subjectPlayer.name)} — NTP Match Analysis</title>
+        ${includePrintControls ? printStylesheet : `
         <style>
           body { font-family: 'Arial', sans-serif; color: #000000; margin: 0; padding: 20px; }
           .report-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 5px solid #000000; padding-bottom: 15px; margin-bottom: 40px; }
@@ -304,6 +313,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
           .print-toolbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -20px -20px 24px; padding: 12px 20px; background: #0F5CCE; color: #ffffff; font-size: 10pt; font-weight: bold; }
           @media print { body { padding: 0; } .print-toolbar { display: none; } }
         </style>
+        `}
       </head>
       <body>
         ${includePrintControls ? `
@@ -365,18 +375,18 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
         ${showDetailedError ? `
         <div class="group-header">Error Anatomy (Where points were lost)</div>
-        <table style="width: 100%; margin-bottom: 30px;">
+        <table class="analysis-table" style="width: 100%; margin-bottom: 30px;">
           <tr>
             ${Object.entries(detailedStats.errorStats).map(([label, val]) => {
               const totalErrors = Object.values(detailedStats.errorStats).reduce((a, b) => a + b, 0);
               const pct = totalErrors > 0 ? (val / totalErrors * 100) : 0;
               return `
-              <td style="width: 33%; padding-right: 15px;">
+              <td class="analysis-cell" style="width: 33%; padding-right: 15px;">
                 <div class="analysis-card">
                   <div class="analysis-label">${label}</div>
                   <div class="analysis-val">${val}</div>
-                  <div class="bar-container"><div class="bar-fill" style="width: ${pct}%"></div></div>
-                  <div style="font-size: 8pt; margin-top: 4px; font-weight: bold;">${pct.toFixed(0)}% of Errors</div>
+                  ${renderProgressBar(pct)}
+                  <div class="analysis-caption" style="font-size: 8pt; margin-top: 4px; font-weight: bold;">${pct.toFixed(0)}% of Errors</div>
                 </div>
               </td>`;
             }).join('')}
@@ -385,8 +395,8 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
         ${showDetailedServe ? `
         <div class="group-header">Serve Placement Distribution</div>
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; text-align: center; border: 1px solid #eeeeee;">
-          <tr style="background: #f8f8f8;">
+        <table class="serve-table" style="width: 100%; border-collapse: collapse; margin-bottom: 30px; text-align: center; border: 1px solid #eeeeee;">
+          <tr class="serve-table-header" style="background: #f8f8f8;">
             <th style="padding: 10px; border: 1px solid #eeeeee;">Court</th>
             <th style="padding: 10px; border: 1px solid #eeeeee;">Wide</th>
             <th style="padding: 10px; border: 1px solid #eeeeee;">Body</th>
@@ -394,15 +404,15 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
           </tr>
           ${['Deuce', 'Ad'].map(court => `
           <tr>
-            <td style="padding: 12px; border: 1px solid #eeeeee; font-weight: bold; background: #fdfdfd;">${court}</td>
+            <td class="serve-court" style="padding: 12px; border: 1px solid #eeeeee; font-weight: bold; background: #fdfdfd;">${court}</td>
             ${['Wide', 'Body', 'T'].map(p => {
               const s = servePlacementStats[court]?.[p] || { total: 0, won: 0, aces: 0 };
               const winPct = s.total > 0 ? (s.won / s.total * 100).toFixed(0) : '0';
               return `
-              <td style="padding: 12px; border: 1px solid #eeeeee;">
-                <div style="font-size: 14pt; font-weight: black;">${winPct}%</div>
-                <div style="font-size: 7pt; color: #666; font-weight: bold;">WIN RATE</div>
-                <div style="font-size: 7pt; color: #999; margin-top: 2px;">${s.aces} Aces / ${s.total} Pts</div>
+              <td class="serve-result" style="padding: 12px; border: 1px solid #eeeeee;">
+                <div class="serve-result-value" style="font-size: 14pt; font-weight: black;">${winPct}%</div>
+                <div class="serve-result-label" style="font-size: 7pt; color: #666; font-weight: bold;">WIN RATE</div>
+                <div class="analysis-subcaption" style="font-size: 7pt; color: #999; margin-top: 2px;">${s.aces} Aces / ${s.total} Pts</div>
               </td>`;
             }).join('')}
           </tr>`).join('')}
@@ -410,18 +420,18 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
         ${showDetailedShot ? `
         <div class="group-header">Shot Placement Efficiency</div>
-        <table style="width: 100%; margin-bottom: 30px;">
+        <table class="analysis-table" style="width: 100%; margin-bottom: 30px;">
           <tr>
             ${Object.entries(detailedStats.placementStats).map(([label, s]) => {
               const winPct = s.total > 0 ? (s.winners / s.total * 100).toFixed(0) : '0';
               return `
-              <td style="width: 33%; padding-right: 15px;">
+              <td class="analysis-cell" style="width: 33%; padding-right: 15px;">
                 <div class="analysis-card">
                   <div class="analysis-label">${label}</div>
                   <div class="analysis-val">${winPct}%</div>
-                  <div class="bar-container"><div class="bar-fill" style="width: ${winPct}%"></div></div>
-                  <div style="font-size: 8pt; margin-top: 4px; font-weight: bold;">Winner Conversion</div>
-                  <div style="font-size: 7pt; color: #999; margin-top: 2px;">${s.winners} Winners / ${s.total} Total</div>
+                  ${renderProgressBar(Number(winPct))}
+                  <div class="analysis-caption" style="font-size: 8pt; margin-top: 4px; font-weight: bold;">Winner Conversion</div>
+                  <div class="analysis-subcaption" style="font-size: 7pt; color: #999; margin-top: 2px;">${s.winners} Winners / ${s.total} Total</div>
                 </div>
               </td>`;
             }).join('')}
@@ -431,7 +441,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
         <div class="notes-box">
           <div class="notes-title">Match Notes</div>
-          <div style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(notes || 'No specific notes recorded for this match session.')}</div>
+          <div class="notes-content" style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(notes || 'No specific notes recorded for this match session.')}</div>
         </div>
       </body>
       </html>
@@ -501,11 +511,31 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
       printWindow.document.open();
       printWindow.document.write(html);
       printWindow.document.close();
-      printWindow.setTimeout(() => {
-        printWindow.focus();
-        printWindow.print();
-      }, 500);
-      closeExportPrompt();
+
+      const stylesheet = printWindow.document.getElementById('ntp-report-styles') as HTMLLinkElement;
+      const failPrint = () => {
+        window.clearTimeout(timeout);
+        printWindow.close();
+        setExportError('The report formatting could not load. Reopen NTP Analytics and try again.');
+      };
+      const timeout = window.setTimeout(failPrint, 10000);
+      const startPrint = () => {
+        window.clearTimeout(timeout);
+        if (printWindow.closed) return;
+        closeExportPrompt();
+        try {
+          printWindow.focus();
+          printWindow.print();
+        } catch {
+          // Some in-app browsers require the user to print from their menu.
+        }
+      };
+      if (stylesheet.sheet) {
+        startPrint();
+      } else {
+        stylesheet.addEventListener('load', startPrint, { once: true });
+        stylesheet.addEventListener('error', failPrint, { once: true });
+      }
     } else {
       const html = generateReportHTML(selectedPlayerId);
       const file = new File(

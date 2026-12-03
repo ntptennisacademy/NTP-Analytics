@@ -1,11 +1,12 @@
 const CACHE_PREFIX = 'ntp-analytics-';
-const CACHE_NAME = `${CACHE_PREFIX}shell-v1`;
+const CACHE_NAME = `${CACHE_PREFIX}shell-v3`;
 const APP_SHELL = [
   '/',
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png',
+  '/report.css',
 ];
 
 self.addEventListener('install', (event) => {
