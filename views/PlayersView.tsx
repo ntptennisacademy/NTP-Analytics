@@ -1,8 +1,8 @@
 
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+
 import { Match, Player } from '../types';
-import { Card, Header } from '../components/UI';
+import { LibraryHeader, SwipeRow } from '../components/Library';
 import { buildPlayerProgress } from '../logic/playerProgress';
 import PlayerProgressView from './PlayerProgressView';
 
@@ -23,74 +23,22 @@ const PlayerListItem: React.FC<{
   onOpen: () => void;
   onDelete: () => void;
 }> = ({ player, matches, membershipActive, onOpen, onDelete }) => {
-  const [isOpen, setIsOpen] = React.useState(false);
-  const progress = React.useMemo(() => buildPlayerProgress(player.id, matches), [player.id, matches]);
-
+  const progress = React.useMemo(() => membershipActive ? buildPlayerProgress(player.id, matches) : null, [player.id, matches, membershipActive]);
   return (
-    <div className="relative overflow-hidden group rounded-xl select-none">
-      {/* Delete Action Background */}
-      <div className="absolute inset-0 bg-[#FF3B30] flex justify-end items-center px-8 z-0">
-        <button 
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="text-white flex flex-col items-center gap-1"
-        >
-          <i className="fa-solid fa-trash-can text-xl"></i>
-          <span className="text-[10px] font-bold uppercase tracking-widest">Delete</span>
-        </button>
-      </div>
-
-      <motion.div
-        drag="x"
-        dragConstraints={{ left: -100, right: 0 }}
-        dragElastic={0.1}
-        animate={{ x: isOpen ? -100 : 0 }}
-        onDragEnd={(_event: unknown, info: { offset: { x: number } }) => {
-          if (info.offset.x < -40) {
-            setIsOpen(true);
-          } else {
-            setIsOpen(false);
-          }
-        }}
-        className="relative z-10 bg-iosBg cursor-pointer active:scale-[0.99] transition-transform duration-150"
-        onClick={() => {
-          if (isOpen) {
-            setIsOpen(false);
-          } else {
-            onOpen();
-          }
-        }}
-      >
-        <Card className="p-4 flex items-center gap-4 bg-white border-none shadow-md">
-          <div className="w-16 h-16 rounded-full bg-primary flex items-center justify-center text-white text-2xl font-bold uppercase ring-2 ring-primary/10 select-none">
-            {player.name[0]}
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="text-xl font-bold text-black truncate">{player.name}</h3>
-            {player.team && <p className="text-[12px] text-iosGray font-semibold tracking-wide uppercase opacity-75 truncate">{player.team}</p>}
-            {membershipActive ? (
-              <div className="flex gap-5 text-sm text-iosGray mt-2">
-                <div>
-                  <div className="text-[10px] uppercase font-black tracking-tight opacity-50">Recorded</div>
-                  <div className="text-black font-bold">{progress.matches} {progress.matches === 1 ? 'match' : 'matches'}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase font-black tracking-tight opacity-50">Record</div>
-                  <div className="text-black font-semibold">{progress.matches > 0 ? `${progress.wins}-${progress.losses}` : 'No data'}</div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-2 text-sm font-semibold text-iosGray">
-                UTR {player.utrRating.toFixed(1)} <span className="px-1 text-iosDivider">|</span> {player.hittingArm}-handed
-              </div>
-            )}
-          </div>
-          <i className="fa-solid fa-chevron-right text-xs text-iosGray/60" aria-hidden="true"></i>
-        </Card>
-      </motion.div>
-    </div>
+    <SwipeRow label={'player ' + player.name} onOpen={onOpen} onDelete={onDelete}>
+      <span className="flex items-center gap-3 pr-8">
+        <span className="initial profile" aria-hidden="true">{player.name[0]}</span>
+        <span className="min-w-0">
+          <span className="block text-lg font-semibold tracking-tight truncate">{player.name}</span>
+          {player.team && <span className="block text-sm text-iosGray truncate">{player.team}</span>}
+          <span className="block text-sm text-iosGray mt-1 tabular-nums">
+            {progress ? (
+              progress.matches ? <>{progress.matches} {progress.matches === 1 ? 'match' : 'matches'} &middot; {progress.wins} W / {progress.losses} L</> : 'No matches yet'
+            ) : <>UTR {player.utrRating.toFixed(1)} &middot; {player.hittingArm}-handed</>}
+          </span>
+        </span>
+      </span>
+    </SwipeRow>
   );
 };
 
@@ -104,6 +52,7 @@ const PlayersView: React.FC<PlayersViewProps> = ({
   onUpgrade,
 }) => {
   const [selectedPlayerId, setSelectedPlayerId] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
   const savedPlayers = players.filter(p => p.isSaved);
   const selectedPlayer = savedPlayers.find(player => player.id === selectedPlayerId);
 
@@ -111,8 +60,7 @@ const PlayersView: React.FC<PlayersViewProps> = ({
     return (
       <PlayerProgressView
         player={selectedPlayer}
-        progress={buildPlayerProgress(selectedPlayer.id, matches)}
-        membershipActive={membershipActive}
+        progress={membershipActive ? buildPlayerProgress(selectedPlayer.id, matches) : null}
         onBack={() => setSelectedPlayerId(null)}
         onEdit={() => onEditPlayer(selectedPlayer)}
         onUpgrade={onUpgrade}
@@ -120,43 +68,26 @@ const PlayersView: React.FC<PlayersViewProps> = ({
     );
   }
 
+  const visible = savedPlayers.filter(p => [p.name, p.team].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <div className="min-h-[100dvh]">
-      <Header 
-        title="Players" 
-        rightAction={<button onClick={onAddPlayer} aria-label="Add player"><i className="fa-solid fa-plus"></i></button>} 
-      />
-      
-      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 p-4 sm:p-6 md:grid-cols-2">
-        {savedPlayers.length === 0 ? (
-          <div className="py-20 text-center text-iosGray md:col-span-2">
-            <p>No players saved.</p>
-            <button onClick={onAddPlayer} className="mt-4 text-primary font-semibold">Create your first player profile</button>
-          </div>
-        ) : (
-          <AnimatePresence initial={false}>
-            {savedPlayers.map(player => (
-              <motion.div
-                key={player.id}
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, x: -100, transition: { duration: 0.2 } }}
-                layout
-              >
-                <PlayerListItem 
-                  player={player}
-                  matches={matches}
-                  membershipActive={membershipActive}
-                  onOpen={() => setSelectedPlayerId(player.id)}
-                  onDelete={() => onDeletePlayer(player.id)}
-                />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        )}
+    <>
+      <LibraryHeader title="Players" query={query} setQuery={setQuery} action={
+        <button type="button" onClick={onAddPlayer} className="add-control">
+          <i className="fa-solid fa-plus" aria-hidden="true"/>Add
+        </button>
+      }/>
+      <div className="library-width library-grid">
+        {visible.map(player => (
+          <PlayerListItem key={player.id} player={player} matches={matches} membershipActive={membershipActive}
+            onOpen={() => setSelectedPlayerId(player.id)} onDelete={() => onDeletePlayer(player.id)}/>
+        ))}
+        {!visible.length && <div className="library-empty" role="status">
+          <p>{savedPlayers.length ? 'No players found' : 'No players saved'}</p>
+          {savedPlayers.length ? <button onClick={() => setQuery('')}>Show all players</button>
+            : <button onClick={onAddPlayer}>Create your first player profile</button>}
+        </div>}
       </div>
-      <div className="h-4 lg:h-8" />
-    </div>
+    </>
   );
 };
 

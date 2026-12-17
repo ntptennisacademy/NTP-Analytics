@@ -1,7 +1,11 @@
 import { supabase } from './supabaseClient';
 import type { Membership } from './types';
+import { PublicAppError, safeUserError } from './errorMessages';
 
 export type BillingInterval = 'month' | 'year';
+
+export const CURRENT_TERMS_VERSION = '2026-10-15';
+export const CURRENT_PRIVACY_VERSION = '2026-10-15';
 
 export interface MembershipSettings {
   monthlyPriceSen: number;
@@ -22,6 +26,21 @@ export interface PromotionSummary {
   createdAt: string;
 }
 
+export interface CampaignSummary {
+  id: string;
+  title: string;
+  message: string;
+  imagePath: string | null;
+  imageAlt: string | null;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AccessOverview {
   isAdmin: boolean;
   role?: 'owner' | 'admin';
@@ -33,6 +52,7 @@ export interface AccessOverview {
     hasRedeemed: boolean;
   };
   promos?: PromotionSummary[];
+  campaigns?: CampaignSummary[];
 }
 
 export const FREE_MEMBERSHIP: Membership = {
@@ -48,7 +68,7 @@ export function hasMemberAccess(membership: Membership): boolean {
 }
 
 export async function loadMembership(userId: string): Promise<Membership> {
-  if (!supabase) throw new Error('Supabase is not configured.');
+  if (!supabase) throw new PublicAppError('Supabase is not configured.');
   const { data, error } = await supabase
     .from('analytics_subscriptions')
     .select('plan,status,provider,current_period_end')
@@ -92,47 +112,55 @@ interface CheckoutResponse {
 }
 
 async function invokeMembership<T>(body: Record<string, unknown>): Promise<T> {
-  if (!supabase) throw new Error('Supabase is not configured.');
+  if (!supabase) throw new PublicAppError('Supabase is not configured.');
   const { data, error } = await supabase.functions.invoke('billplz-membership', { body });
   if (error) {
-    let message = error.message || 'The membership service could not be reached.';
+    let message = safeUserError(error, 'The membership service could not be reached. Please try again.');
     const response = (error as { context?: Response }).context;
     if (response) {
       try {
         const payload = await response.clone().json() as { error?: string };
-        if (payload.error) message = payload.error;
+        if (payload.error && payload.error.length <= 300) message = payload.error;
       } catch {
-        // Keep the SDK message when the response is not JSON.
+        // Keep the generic or allowlisted SDK message when the response is not JSON.
       }
     }
-    throw new Error(message);
+    throw new PublicAppError(message);
   }
-  if (data?.error) throw new Error(data.error);
+  if (data?.error) throw new PublicAppError(data.error);
   return data as T;
 }
 
 async function invokeAccess<T>(body: Record<string, unknown>): Promise<T> {
-  if (!supabase) throw new Error('Supabase is not configured.');
+  if (!supabase) throw new PublicAppError('Supabase is not configured.');
   const { data, error } = await supabase.functions.invoke('analytics-access', { body });
   if (error) {
-    let message = error.message || 'The membership access service could not be reached.';
+    let message = safeUserError(error, 'The membership access service could not be reached. Please try again.');
     const response = (error as { context?: Response }).context;
     if (response) {
       try {
         const payload = await response.clone().json() as { error?: string };
-        if (payload.error) message = payload.error;
+        if (payload.error && payload.error.length <= 300) message = payload.error;
       } catch {
-        // Keep the SDK message when the response is not JSON.
+        // Keep the generic or allowlisted SDK message when the response is not JSON.
       }
     }
-    throw new Error(message);
+    throw new PublicAppError(message);
   }
-  if (data?.error) throw new Error(data.error);
+  if (data?.error) throw new PublicAppError(data.error);
   return data as T;
 }
 
 export function createMembershipCheckout(billingInterval: BillingInterval) {
-  return invokeMembership<CheckoutResponse>({ action: 'create-checkout', billingInterval });
+  return invokeMembership<CheckoutResponse>({
+    action: 'create-checkout',
+    billingInterval,
+    legalAcceptance: {
+      accepted: true,
+      termsVersion: CURRENT_TERMS_VERSION,
+      privacyVersion: CURRENT_PRIVACY_VERSION,
+    },
+  });
 }
 
 export async function completeDemoCheckout(paymentId: string): Promise<Membership> {
@@ -150,6 +178,11 @@ export async function resetDemoMembership(): Promise<Membership> {
 
 export function loadAccessOverview() {
   return invokeAccess<AccessOverview>({ action: 'overview' });
+}
+
+export async function loadActiveCampaign(): Promise<CampaignSummary | null> {
+  const data = await invokeAccess<{ campaign: CampaignSummary | null }>({ action: 'active-campaign' });
+  return data.campaign;
 }
 
 export async function redeemPromotion(code: string): Promise<Membership> {
@@ -189,4 +222,60 @@ export async function createPromotion(input: {
 
 export function disablePromotion(id: string) {
   return invokeAccess<{ success: true }>({ action: 'disable-promo', id });
+}
+
+export async function saveCampaign(input: {
+  id?: string;
+  title: string;
+  message: string;
+  imagePath: string | null;
+  imageAlt: string | null;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  active: boolean;
+}): Promise<CampaignSummary> {
+  const data = await invokeAccess<{ campaign: CampaignSummary }>({ action: 'save-campaign', ...input });
+  return data.campaign;
+}
+
+export function setCampaignActive(id: string, active: boolean) {
+  return invokeAccess<{ campaign: CampaignSummary }>({ action: 'set-campaign-active', id, active });
+}
+
+const CAMPAIGN_IMAGE_BUCKET = 'analytics-campaigns';
+const CAMPAIGN_IMAGE_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+export function campaignImageUrl(path: string | null): string | null {
+  if (!supabase || !path) return null;
+  return supabase.storage.from(CAMPAIGN_IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+export async function uploadCampaignImage(file: File): Promise<string> {
+  if (!supabase) throw new PublicAppError('Supabase is not configured.');
+  const extension = CAMPAIGN_IMAGE_TYPES[file.type];
+  if (!extension) throw new PublicAppError('Use a JPG, PNG or WebP image.');
+  if (file.size > 5 * 1024 * 1024) throw new PublicAppError('Campaign images must be 5 MB or smaller.');
+
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || !user) throw new PublicAppError('Your account could not be verified for this upload.');
+  const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
+  const { error } = await supabase.storage.from(CAMPAIGN_IMAGE_BUCKET).upload(path, file, {
+    cacheControl: '3600',
+    contentType: file.type,
+    upsert: false,
+  });
+  if (error) throw error;
+  return path;
+}
+
+export async function removeCampaignImage(path: string): Promise<void> {
+  if (!supabase) throw new PublicAppError('Supabase is not configured.');
+  const { error } = await supabase.storage.from(CAMPAIGN_IMAGE_BUCKET).remove([path]);
+  if (error) throw error;
 }

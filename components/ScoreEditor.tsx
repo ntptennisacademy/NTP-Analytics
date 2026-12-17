@@ -62,8 +62,8 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
     <div className="space-y-4">
       <div className="grid grid-cols-[1fr_88px_88px] items-center gap-2 text-center">
         <span />
-        <span className="text-[10px] font-black uppercase tracking-widest text-iosGray">Games</span>
-        <span className="text-[10px] font-black uppercase tracking-widest text-iosGray">Points</span>
+        <span className="text-xs font-semibold tracking-normal text-iosGray">Games</span>
+        <span className="text-xs font-semibold tracking-normal text-iosGray">Points</span>
 
         <span className="min-w-0 truncate text-left text-sm font-bold">{sideOneLabel}</span>
         <input
@@ -73,7 +73,7 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
           max="99"
           value={score.p1Games}
           onChange={event => updateGames('p1', Number(event.target.value))}
-          className="w-full rounded-lg bg-[#E9E9EB] px-2 py-2.5 text-center text-lg font-black outline-none focus:ring-1 focus:ring-primary"
+          className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-2.5 text-center text-lg font-semibold outline-none focus:ring-1 focus:ring-primary"
         />
         {score.isTieBreak ? (
           <input
@@ -83,14 +83,14 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
             max="99"
             value={score.p1Points}
             onChange={event => onChange({ ...score, p1Points: String(Math.max(0, Number(event.target.value) || 0)) })}
-            className="w-full rounded-lg bg-[#E9E9EB] px-2 py-2.5 text-center text-lg font-black outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-2.5 text-center text-lg font-semibold outline-none focus:ring-1 focus:ring-primary"
           />
         ) : (
           <select
             aria-label={`${sideOneLabel} points`}
             value={score.p1Points}
             onChange={event => onChange({ ...score, p1Points: event.target.value })}
-            className="w-full rounded-lg bg-[#E9E9EB] px-2 py-3 text-center font-bold outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-3 text-center font-bold outline-none focus:ring-1 focus:ring-primary"
           >
             {pointOptions.map(value => <option key={value} value={value}>{value}</option>)}
           </select>
@@ -104,7 +104,7 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
           max="99"
           value={score.p2Games}
           onChange={event => updateGames('p2', Number(event.target.value))}
-          className="w-full rounded-lg bg-[#E9E9EB] px-2 py-2.5 text-center text-lg font-black outline-none focus:ring-1 focus:ring-primary"
+          className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-2.5 text-center text-lg font-semibold outline-none focus:ring-1 focus:ring-primary"
         />
         {score.isTieBreak ? (
           <input
@@ -114,14 +114,14 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
             max="99"
             value={score.p2Points}
             onChange={event => onChange({ ...score, p2Points: String(Math.max(0, Number(event.target.value) || 0)) })}
-            className="w-full rounded-lg bg-[#E9E9EB] px-2 py-2.5 text-center text-lg font-black outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-2.5 text-center text-lg font-semibold outline-none focus:ring-1 focus:ring-primary"
           />
         ) : (
           <select
             aria-label={`${sideTwoLabel} points`}
             value={score.p2Points}
             onChange={event => onChange({ ...score, p2Points: event.target.value })}
-            className="w-full rounded-lg bg-[#E9E9EB] px-2 py-3 text-center font-bold outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded-lg bg-iosBg tabular-nums px-2 py-3 text-center font-bold outline-none focus:ring-1 focus:ring-primary"
           >
             {pointOptions.map(value => <option key={value} value={value}>{value}</option>)}
           </select>
@@ -134,25 +134,26 @@ const ScoreEditor: React.FC<ScoreEditorProps> = ({
         </p>
       )}
 
-      <div>
-        <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-iosGray">Current server</p>
+      {participants.length > 0 && <div>
+        <p className="mb-2 text-xs font-semibold tracking-normal text-iosGray">Current server</p>
         <div className="grid grid-cols-2 gap-2">
           {participants.map(player => (
             <button
               type="button"
               key={player.id}
+              aria-pressed={score.servingPlayerId === player.id}
               onClick={() => onChange({ ...score, servingPlayerId: player.id })}
-              className={`min-w-0 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${
-                score.servingPlayerId === player.id ? 'bg-primary text-white' : 'bg-[#E9E9EB] text-black/70'
+              className={`min-w-0 rounded-xl px-3 min-h-11 text-sm font-bold transition-colors ${
+                score.servingPlayerId === player.id ? 'bg-primary text-white' : 'bg-iosBg tabular-nums text-black/70'
               }`}
             >
               <span className="block truncate">{player.name}</span>
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
-      {invalid && (
+      {invalid && participants.length > 0 && (
         <p role="alert" className="text-xs font-semibold text-red-600">
           Check the score. Advantage is only valid against 40, and a current server is required.
         </p>

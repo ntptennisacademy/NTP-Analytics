@@ -1,21 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.108.0";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status,
-  headers: { ...corsHeaders, "Content-Type": "application/json" },
-});
-function serviceKey() {
-  const keys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  if (keys) return JSON.parse(keys).default as string;
-  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-}
+import {
+  corsFor,
+  enforceRateLimit,
+  json,
+  publicErrorResponse,
+  readJsonObject,
+  serviceKey,
+  writeAudit,
+} from "../_shared/security.ts";
 
 function membershipResponse(row: Record<string, unknown>) {
   return {
@@ -27,6 +20,8 @@ function membershipResponse(row: Record<string, unknown>) {
 }
 
 type BillingInterval = "month" | "year";
+const CURRENT_TERMS_VERSION = "2026-10-15";
+const CURRENT_PRIVACY_VERSION = "2026-10-15";
 
 function addMembershipPeriod(start: Date, interval: BillingInterval) {
   const result = new Date(start);
@@ -43,13 +38,17 @@ function addMembershipPeriod(start: Date, interval: BillingInterval) {
 }
 
 Deno.serve(async (request: Request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const requestId = crypto.randomUUID();
+  const cors = corsFor(request);
+  if (!cors) return new Response("Origin not allowed", { status: 403 });
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const respond = (body: unknown, status = 200) => json(body, status, cors, requestId);
+  if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405);
 
   try {
     const authorization = request.headers.get("Authorization") ?? "";
     const token = authorization.replace(/^Bearer\s+/i, "");
-    if (!token) return json({ error: "Sign in before managing membership." }, 401);
+    if (!token) return respond({ error: "Sign in before managing membership." }, 401);
 
     const admin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
@@ -57,21 +56,52 @@ Deno.serve(async (request: Request) => {
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
     const { data: { user }, error: userError } = await admin.auth.getUser(token);
-    if (userError || !user) return json({ error: "Your session could not be verified." }, 401);
+    if (userError || !user) return respond({ error: "Your session could not be verified." }, 401);
 
-    const body = await request.json().catch(() => ({}));
-    const action = body.action;
+    const body = await readJsonObject(request, 16384);
+    const action = typeof body.action === "string" ? body.action : "";
+    if (!/^[a-z-]{1,40}$/.test(action)) {
+      return respond({ error: "The requested action is invalid." }, 400);
+    }
+    const rateLimit = action === "create-checkout" ? 5 : 10;
+    await enforceRateLimit(
+      admin,
+      `membership-user:${user.id}`,
+      `membership.${action}`,
+      rateLimit,
+      15 * 60,
+    );
+
     const configuredMode = Deno.env.get("BILLPLZ_MODE");
     if (configuredMode !== "demo" && configuredMode !== "sandbox" && configuredMode !== "production") {
-      return json({ error: "Membership payments are not configured." }, 503);
+      return respond({ error: "Membership payments are not configured." }, 503);
     }
     const mode = configuredMode;
 
     if (action === "create-checkout") {
       const billingInterval = body.billingInterval as BillingInterval;
       if (billingInterval !== "month" && billingInterval !== "year") {
-        return json({ error: "Choose a monthly or yearly membership." }, 400);
+        return respond({ error: "Choose a monthly or yearly membership." }, 400);
       }
+      const legalAcceptance = body.legalAcceptance as Record<string, unknown> | undefined;
+      if (
+        legalAcceptance?.accepted !== true ||
+        legalAcceptance.termsVersion !== CURRENT_TERMS_VERSION ||
+        legalAcceptance.privacyVersion !== CURRENT_PRIVACY_VERSION
+      ) {
+        return respond({ error: "Please review and accept the current Terms and Privacy Notice." }, 400);
+      }
+      const { data: acceptance, error: acceptanceError } = await admin
+        .from("analytics_legal_acceptances")
+        .insert({
+          user_id: user.id,
+          terms_version: CURRENT_TERMS_VERSION,
+          privacy_version: CURRENT_PRIVACY_VERSION,
+          context: "membership_checkout",
+        })
+        .select("id")
+        .single();
+      if (acceptanceError) throw acceptanceError;
       const { data: settings, error: settingsError } = await admin
         .from("analytics_app_settings")
         .select("monthly_price_sen,yearly_price_sen,currency")
@@ -100,10 +130,19 @@ Deno.serve(async (request: Request) => {
             mode: "demo",
             billing_interval: billingInterval,
             description: offer.description,
+            legal_acceptance_id: acceptance.id,
           },
         }).select("id").single();
         if (error) throw error;
-        return json({
+        await writeAudit(admin, {
+          actorUserId: user.id,
+          action: "checkout.demo-created",
+          targetType: "payment",
+          targetId: payment.id,
+          requestId,
+          metadata: { billingInterval, amount: offer.amount },
+        });
+        return respond({
           mode,
           checkout: {
             id: payment.id,
@@ -119,20 +158,35 @@ Deno.serve(async (request: Request) => {
       const collectionId = Deno.env.get("BILLPLZ_COLLECTION_ID");
       const appUrl = Deno.env.get("ANALYTICS_APP_URL");
       if (!secretKey || !collectionId || !appUrl) {
-        return json({ error: "Billplz server secrets are not configured." }, 503);
+        return respond({ error: "Membership payments are temporarily unavailable." }, 503);
       }
 
       const baseUrl = mode === "sandbox"
         ? "https://www.billplz-sandbox.com"
         : "https://www.billplz.com";
+      let appOrigin: string;
+      try {
+        const parsedAppUrl = new URL(appUrl);
+        if (mode === "production" && parsedAppUrl.protocol !== "https:") {
+          throw new Error("Production redirects require HTTPS.");
+        }
+        if (!["https:", "http:"].includes(parsedAppUrl.protocol)) throw new Error("Invalid protocol.");
+        appOrigin = parsedAppUrl.origin;
+      } catch {
+        throw new Error("ANALYTICS_APP_URL is invalid.");
+      }
+      const memberName = String(user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "NTP Member")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .trim()
+        .slice(0, 80) || "NTP Member";
       const params = new URLSearchParams({
         collection_id: collectionId,
         email: user.email ?? "",
-        name: String(user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "NTP Member"),
+        name: memberName,
         amount: String(offer.amount),
         description: offer.description,
         callback_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/billplz-webhook`,
-        redirect_url: `${appUrl.replace(/\/$/, "")}/?membership=return`,
+        redirect_url: `${appOrigin}/?membership=return`,
         deliver: "false",
         reference_1_label: "User ID",
         reference_1: user.id,
@@ -147,15 +201,21 @@ Deno.serve(async (request: Request) => {
         },
         body: params,
       });
-      const bill = await billResponse.json();
+      const bill = await billResponse.json().catch(() => null);
       if (!billResponse.ok || !bill.id || !bill.url) {
-        return json({ error: bill?.error?.message?.join?.(" ") ?? "Billplz could not create the bill." }, 502);
+        console.error("Billplz bill creation failed", { requestId, status: billResponse.status });
+        return respond({ error: "The payment provider could not start checkout. Please try again." }, 502);
+      }
+      const checkoutUrl = new URL(String(bill.url));
+      const expectedHost = mode === "sandbox" ? "www.billplz-sandbox.com" : "www.billplz.com";
+      if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== expectedHost) {
+        throw new Error("Billplz returned an unexpected checkout URL.");
       }
       const { error: insertError } = await admin.from("analytics_payment_events").insert({
         user_id: user.id,
         provider: "billplz",
         provider_bill_id: bill.id,
-        checkout_url: bill.url,
+        checkout_url: checkoutUrl.toString(),
         amount: offer.amount,
         currency: "MYR",
         status: "pending",
@@ -163,23 +223,36 @@ Deno.serve(async (request: Request) => {
           mode,
           billing_interval: billingInterval,
           description: offer.description,
+          legal_acceptance_id: acceptance.id,
         },
       });
       if (insertError) throw insertError;
-      return json({ mode, url: bill.url });
+      await writeAudit(admin, {
+        actorUserId: user.id,
+        action: "checkout.created",
+        targetType: "payment",
+        targetId: String(bill.id),
+        requestId,
+        metadata: { billingInterval, amount: offer.amount, mode },
+      });
+      return respond({ mode, url: checkoutUrl.toString() });
     }
 
     if (action === "complete-demo-payment") {
-      if (mode !== "demo") return json({ error: "Demo payment completion is disabled." }, 403);
+      if (mode !== "demo") return respond({ error: "Demo payment completion is disabled." }, 403);
+      const paymentId = String(body.paymentId ?? "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(paymentId)) {
+        return respond({ error: "The demo bill is invalid." }, 400);
+      }
       const { data: payment, error: paymentError } = await admin
         .from("analytics_payment_events")
         .select("id,status,provider,metadata")
-        .eq("id", body.paymentId)
+        .eq("id", paymentId)
         .eq("user_id", user.id)
         .eq("provider", "billplz_demo")
         .maybeSingle();
       if (paymentError) throw paymentError;
-      if (!payment) return json({ error: "Demo bill was not found." }, 404);
+      if (!payment) return respond({ error: "Demo bill was not found." }, 404);
 
       const billingInterval = payment.metadata?.billing_interval === "year" ? "year" : "month";
       const now = new Date();
@@ -191,7 +264,7 @@ Deno.serve(async (request: Request) => {
           plan: "member",
           status: "active",
           provider: "billplz_demo",
-          provider_bill_id: String(body.paymentId),
+          provider_bill_id: paymentId,
           current_period_start: now.toISOString(),
           current_period_end: periodEnd.toISOString(),
           updated_at: now.toISOString(),
@@ -208,15 +281,24 @@ Deno.serve(async (request: Request) => {
         }).eq("id", payment.id).eq("status", "pending");
         if (updateError) throw updateError;
       }
-      return json({ membership: membershipResponse(subscription) });
+      await writeAudit(admin, {
+        actorUserId: user.id,
+        action: "checkout.demo-completed",
+        targetType: "payment",
+        targetId: payment.id,
+        requestId,
+        metadata: { billingInterval },
+      });
+      return respond({ membership: membershipResponse(subscription) });
     }
 
     if (action === "reset-demo-membership") {
+      if (mode !== "demo") return respond({ error: "Demo membership reset is disabled." }, 403);
       const { data: current, error: currentError } = await admin.from("analytics_subscriptions")
         .select("provider").eq("user_id", user.id).maybeSingle();
       if (currentError) throw currentError;
       if (current?.provider === "billplz") {
-        return json({ error: "A real membership cannot be reset from the demo." }, 403);
+        return respond({ error: "A real membership cannot be reset from the demo." }, 403);
       }
       const now = new Date().toISOString();
       const { data: subscription, error } = await admin.from("analytics_subscriptions").upsert({
@@ -230,12 +312,18 @@ Deno.serve(async (request: Request) => {
         updated_at: now,
       }, { onConflict: "user_id" }).select("plan,status,provider,current_period_end").single();
       if (error) throw error;
-      return json({ membership: membershipResponse(subscription) });
+      await writeAudit(admin, {
+        actorUserId: user.id,
+        action: "membership.demo-reset",
+        targetType: "membership",
+        targetId: user.id,
+        requestId,
+      });
+      return respond({ membership: membershipResponse(subscription) });
     }
 
-    return json({ error: "Unknown membership action." }, 400);
+    return respond({ error: "Unknown membership action." }, 400);
   } catch (error) {
-    console.error(error);
-    return json({ error: error instanceof Error ? error.message : "Unexpected membership error." }, 500);
+    return publicErrorResponse(error, cors, requestId, "The membership service could not complete this request. Please try again.");
   }
 });

@@ -1,7 +1,7 @@
 
+import { NTPMatchTrackLogo } from './UI';
 import React from 'react';
 import { Tab } from '../types';
-import racketIcon from '../assets/racket-icon.png';
 
 interface LayoutProps {
   activeTab: Tab;
@@ -9,22 +9,28 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-const RacketIcon = () => (
-  <span
-    aria-hidden="true"
-    className="block h-7 w-7 bg-current"
-    style={{
-      WebkitMaskImage: `url(${racketIcon})`,
-      maskImage: `url(${racketIcon})`,
-      WebkitMaskRepeat: 'no-repeat',
-      maskRepeat: 'no-repeat',
-      WebkitMaskPosition: 'center',
-      maskPosition: 'center',
-      WebkitMaskSize: 'contain',
-      maskSize: 'contain',
-    }}
-  />
-);
+const RacketIcon = () => {
+  const clipId = React.useId().replace(/:/g, '');
+
+  return (
+    <svg aria-hidden="true" viewBox="0 0 64 64" className="block h-7 w-7" fill="none"
+      stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <defs>
+        <clipPath id={clipId}>
+          <ellipse cx="41" cy="21" rx="12.5" ry="17.5" transform="rotate(38 41 21)" />
+        </clipPath>
+      </defs>
+      <ellipse cx="41" cy="21" rx="15" ry="20" transform="rotate(38 41 21)" strokeWidth="4.5" />
+      <path d="M26 31.5 15.5 50.3 35.2 38.7" strokeWidth="3.8" />
+      <path d="M15.5 50.3 6.3 59.5" strokeWidth="7" />
+      <path d="m10.7 55 3.8 3.8" strokeWidth="2" />
+      <g clipPath={`url(#${clipId})`} strokeWidth="2.3">
+        <path d="M19 7 55 43M25 2l35 35M31-2l33 33M14 14l34 34M12 23l28 28" />
+        <path d="M52-2 16 34M58 3 21 40M63 9 27 45M46-7 11 28M65 19 35 49" />
+      </g>
+    </svg>
+  );
+};
 
 const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, children }) => {
   const mainRef = React.useRef<HTMLElement>(null);
@@ -33,61 +39,34 @@ const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, children }) =>
     mainRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
-  return (
-    <div className="mx-auto flex h-[100dvh] w-full max-w-[1440px] overflow-hidden bg-iosBg shadow-[0_0_40px_rgba(15,92,206,0.08)]">
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-iosDivider/30 bg-white px-4 py-6 lg:flex">
-        <div className="px-3 pb-8">
-          <div className="text-xs font-black uppercase tracking-[0.18em] text-primary">Next Tennis Pro</div>
-          <div className="mt-1 text-xl font-black tracking-tight text-black">Analytics</div>
-        </div>
-        <nav className="space-y-2" aria-label="Primary navigation">
-          <button type="button" onClick={() => setActiveTab(Tab.Matches)}
-            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Matches ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
-            <RacketIcon /><span>Matches</span>
-          </button>
-          <button type="button" onClick={() => setActiveTab(Tab.Players)}
-            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Players ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
-            <i className="fa-solid fa-users w-7 text-center text-lg" aria-hidden="true" /><span>Players</span>
-          </button>
-          <button type="button" onClick={() => setActiveTab(Tab.Account)}
-            className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${activeTab === Tab.Account ? 'bg-primary text-white' : 'text-iosGray hover:bg-iosBg hover:text-black'}`}>
-            <i className="fa-solid fa-circle-user w-7 text-center text-lg" aria-hidden="true" /><span>Account</span>
-          </button>
-        </nav>
-      </aside>
+  const sections = [
+    { tab: Tab.Matches, label: 'Matches', icon: <RacketIcon /> },
+    { tab: Tab.Players, label: 'Players', icon: <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.6"/><path d="M2 20v-1c0-6.8 14-6.8 14 0v1H2ZM16 5a3.2 3.2 0 0 1 0 6.4M18 14q4 .8 4 5v1h-3"/>
+    </svg> },
+    { tab: Tab.Account, label: 'Account', icon: <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.5" r="3.2"/><path d="M5.5 19c1.6-6.2 11.4-6.2 13 0"/>
+    </svg> },
+  ];
 
-      <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
+  return (
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">Skip to main content</a>
+      <nav className="app-nav" aria-label="Primary navigation">
+        <div className="hidden lg:block mb-6 px-3">
+          <NTPMatchTrackLogo size={17} />
+          <div className="mt-2 text-xs font-bold uppercase tracking-widest text-primary">Next Tennis Pro</div>
+        </div>
+        {sections.map(({tab, label, icon}) => (
+          <button key={tab} type="button" aria-current={activeTab === tab ? 'page' : undefined}
+            onClick={() => activeTab === tab ? mainRef.current?.scrollTo({top: 0}) : setActiveTab(tab)}>
+            {icon}{label}
+          </button>
+        ))}
+      </nav>
+      <main id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto">
         {children}
       </main>
-
-      <nav className="fixed bottom-0 left-0 right-0 z-50 flex min-h-20 items-start justify-around border-t border-iosDivider/30 bg-white/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden" aria-label="Primary navigation">
-        <button
-          type="button"
-          onClick={() => setActiveTab(Tab.Matches)}
-          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Matches ? 'text-primary' : 'text-iosGray'}`}
-        >
-          <div className="mb-0.5">
-            <RacketIcon />
-          </div>
-          <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Matches ? 'opacity-100' : 'opacity-60'}`}>Matches</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab(Tab.Players)}
-          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Players ? 'text-primary' : 'text-iosGray'}`}
-        >
-          <i className={`fa-solid fa-users text-xl ${activeTab === Tab.Players ? 'opacity-100' : 'opacity-40'}`}></i>
-          <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Players ? 'opacity-100' : 'opacity-60'}`}>Players</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab(Tab.Account)}
-          className={`flex min-h-12 w-full flex-col items-center gap-1 transition-all duration-200 ${activeTab === Tab.Account ? 'text-primary' : 'text-iosGray'}`}
-        >
-          <i className={`fa-solid fa-circle-user text-xl ${activeTab === Tab.Account ? 'opacity-100' : 'opacity-40'}`}></i>
-          <span className={`text-[10px] font-black uppercase tracking-widest ${activeTab === Tab.Account ? 'opacity-100' : 'opacity-60'}`}>Account</span>
-        </button>
-      </nav>
     </div>
   );
 };

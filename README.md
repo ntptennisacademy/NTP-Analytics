@@ -1,9 +1,8 @@
 # NTP Analytics
 
-The app uses the Tactical Drillboard Supabase project for authentication and its own
-`analytics_players` and `analytics_matches` tables. Match
-and player records are stored in Supabase, not browser local storage. The existing
-`tactical_drills` table is separate and unchanged.
+The app uses Supabase authentication and dedicated `analytics_players` and
+`analytics_matches` tables. Match and player records are stored in Supabase,
+not browser local storage.
 
 ## Run locally
 
@@ -20,11 +19,8 @@ those values in browser code.
 
 ## Accounts and access
 
-Users can sign in with an existing Tactical Drillboard account or sign up in
-Analytics. A new signup creates a user in the **shared Tactical Drillboard Auth
-project**, so it may also grant access to Tactical Drillboard, depending on that
-app's own authorization rules. Analytics has no separate approval step. Its
-database policies limit each signed-in user to their own player and match rows.
+Users can sign in or create an NTP Analytics account without an approval step.
+Database policies limit each signed-in user to their own player and match rows.
 
 ### Arriving from the NTP Superapp
 
@@ -32,14 +28,12 @@ Coaches and directors who tap the **Analytics** tile in the NTP Superapp land
 here already signed in and never see the form. The superapp asks its own
 `drills-sso` edge function for a short-lived, HMAC-signed code and sends them on
 as `?sso=<code>`. `ssoHandoff.ts` posts that code to the `sso-redeem` edge
-function — the same one Tactical Drillboard uses, since both apps sit in this
-Supabase project — which checks the signature and returns a one-time token we
+function, which checks the signature and returns a one-time token we
 exchange for a session. The code is stripped from the address bar as the page
 loads and expires after 60 seconds, and no password crosses between the apps.
 
-The account is matched by email and created on first arrival, so a coach ends up
-with a single account across Analytics and Tactical Drillboard. Analytics needs
-no extra configuration for this; the superapp needs `VITE_ANALYTICS_URL` set to
+The Analytics account is matched by email and created on first arrival.
+Analytics needs no extra configuration for this; the superapp needs `VITE_ANALYTICS_URL` set to
 this app's deployed URL. When a hand-off fails — an expired code, a role the
 superapp will not hand over — the coach lands on the sign-in form with the
 reason shown rather than at a dead end.
@@ -58,7 +52,7 @@ supabase-js consumes the fragment during start-up — and signs the user in whil
 doing so, which would otherwise carry them straight past the form into the app.
 `App.tsx` also listens for the `PASSWORD_RECOVERY` event as a second signal.
 
-Two project settings this depends on, both shared with Tactical Drillboard:
+Two Supabase project settings this depends on:
 
 - every deployed origin must be in the Auth **redirect allowlist**, or the
   emailed link lands at the site root with no token;
@@ -74,13 +68,12 @@ browser to look up accounts.
 
 If email confirmation is enabled, add each local and deployed site URL to the
 Supabase Auth redirect allowlist. Configure an email provider that can deliver
-confirmation messages to your intended users. These Auth settings are shared
-with Tactical Drillboard.
+confirmation messages to your intended users. These Auth settings apply project-wide.
 
 The original database setup is in `supabase/schema.sql`. The follow-up
 `supabase/allow_signed_in_analytics.sql` removes the original approval policy
 and leaves the now-unused membership table intact. Both migrations have already
-been applied to the shared project; run them in that order in a new project.
+been applied to the live project; run them in that order in a new project.
 
 ## Import data from the old app
 
@@ -141,9 +134,22 @@ verifies Billplz's HMAC-SHA256 X Signature before granting access.
 
 `supabase/security_hardening.sql` backfills and automatically creates free
 subscription rows, treats a missing membership as free, serializes the one-player
-limit, and stores one-time hashes for Superapp SSO handoffs. Keep Supabase Auth's
-leaked-password protection enabled in **Authentication > Settings > Password
-Security**.
+limit, and stores one-time hashes for Superapp SSO handoffs. Enable Supabase Auth's
+leaked-password protection in **Authentication > Sign In / Providers >
+Email > Password security**. This remains a required manual launch setting if
+the project's plan supports it.
+
+`supabase/launch_security.sql` adds server-only rate-limit and append-only audit
+tables plus database payload constraints. `supabase/rate_limit_cleanup.sql` is
+the live follow-up migration that bounds retained rate-limit events. The Edge
+Functions use these controls for checkout, referral/promotion, admin, SSO and
+webhook requests. Run `npm run security:check` before release; CI runs the same
+tracked-secret and dependency checks on every push and pull request.
+
+Deploy the updated frontend and `billplz-membership` function together. The
+function requires the current Terms/Privacy acceptance fields sent by the new
+membership screen, so deploying it before the frontend would temporarily block
+checkout for users on the old bundle.
 
 To connect a Billplz Sandbox account later, configure these as **Supabase Edge
 Function secrets**, never as `VITE_` values:

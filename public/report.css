@@ -16,8 +16,9 @@ body {
   margin: 0;
   padding: 20px;
   background: #ffffff;
-  color: #000000;
-  font-family: Arial, Helvetica, sans-serif;
+  color: #15243a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -27,9 +28,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
   padding-bottom: 15px;
-  border-bottom: 5px solid #000000;
+  border-bottom: 2px solid #0f5cce;
 }
 
 .logo-container {
@@ -47,17 +48,17 @@ body {
 h1 {
   margin: 0;
   padding: 0;
-  color: #000000;
-  font-size: 24pt;
+  color: #15243a;
+  font-size: 21pt;
   font-weight: 700;
   line-height: 1.05;
   text-align: right;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .meta-info {
   width: 100%;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
   border-collapse: collapse;
   font-size: 14pt;
 }
@@ -77,10 +78,10 @@ h1 {
   margin-bottom: 25px;
   padding-bottom: 5px;
   border-bottom: 2px solid #000000;
-  color: #000000;
-  font-size: 18pt;
+  color: #15243a;
+  font-size: 16pt;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .stats-grid {
@@ -98,7 +99,7 @@ h1 {
 .group-header {
   margin: 30px 0 15px;
   padding-left: 10px;
-  border-left: 6px solid #0f5cce;
+  border-left: 3px solid #0f5cce;
   color: #0f5cce;
   font-size: 14pt;
   font-weight: 700;
@@ -117,12 +118,12 @@ h1 {
   float: left;
   max-width: 72%;
   font-size: 10pt;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .stat-value {
   float: right;
-  color: #000000;
+  color: #15243a;
   font-weight: 700;
   text-align: right;
 }
@@ -175,7 +176,7 @@ h1 {
   color: #666666;
   font-size: 9pt;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .analysis-table {
@@ -279,10 +280,10 @@ h1 {
 
 .notes-title {
   margin-bottom: 12px;
-  color: #000000;
+  color: #15243a;
   font-size: 14pt;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .notes-content {

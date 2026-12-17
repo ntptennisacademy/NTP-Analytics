@@ -1,12 +1,17 @@
 const CACHE_PREFIX = 'ntp-analytics-';
-const CACHE_NAME = `${CACHE_PREFIX}shell-v3`;
+const CACHE_NAME = `${CACHE_PREFIX}shell-v4`;
 const APP_SHELL = [
   '/',
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png',
+  '/legal.css',
   '/report.css',
+  '/privacy.html',
+  '/terms.html',
+  '/cookies.html',
+  '/accessibility.html',
 ];
 
 self.addEventListener('install', (event) => {
@@ -40,11 +45,11 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, copy));
           }
           return response;
         })
-        .catch(() => caches.match('/')),
+        .catch(async () => (await caches.match(request)) || caches.match('/')),
     );
     return;
   }

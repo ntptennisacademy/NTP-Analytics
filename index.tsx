@@ -3,6 +3,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles.css';
+import { MotionConfig } from 'motion/react';
 import App from './App';
 import { PwaInstallProvider } from './pwaInstall';
 
@@ -23,7 +24,7 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <PwaInstallProvider>
-      <App />
+      <MotionConfig reducedMotion="user"><App /></MotionConfig>
     </PwaInstallProvider>
   </React.StrictMode>
 );

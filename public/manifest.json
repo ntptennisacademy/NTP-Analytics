@@ -1,7 +1,7 @@
 {
   "name": "NTP Analytics",
   "short_name": "NTP Analytics",
-  "description": "High-fidelity tennis match statistics and tracking.",
+  "description": "Tennis match recording, statistics and player progress tracking.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

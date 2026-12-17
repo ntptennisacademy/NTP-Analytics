@@ -15,9 +15,11 @@ import { consumeSsoHandoff, hasSsoHandoff } from './ssoHandoff';
 import { arrivedForPasswordReset } from './passwordReset';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import MembershipView from './views/MembershipView';
-import { FREE_MEMBERSHIP, hasMemberAccess, loadMembership } from './membership';
+import { FREE_MEMBERSHIP, hasMemberAccess, loadActiveCampaign, loadMembership, redeemReferral, type CampaignSummary } from './membership';
 import MembershipPrompt from './components/MembershipPrompt';
+import CampaignPopup from './components/CampaignPopup';
 import { usePwaInstall } from './pwaInstall';
+import { safeUserError } from './errorMessages';
 
 interface MemberPromptState {
   title: string;
@@ -41,6 +43,8 @@ const App: React.FC = () => {
   const [membership, setMembership] = React.useState<Membership>(FREE_MEMBERSHIP);
   const [memberPrompt, setMemberPrompt] = React.useState<MemberPromptState | null>(null);
   const [accountReturnTab, setAccountReturnTab] = React.useState<Tab | null>(null);
+  const [campaign, setCampaign] = React.useState<CampaignSummary | null>(null);
+  const [campaignDismissed, setCampaignDismissed] = React.useState(false);
 
   const [sessionUser, setSessionUser] = React.useState<User | null>(null);
   const [access, setAccess] = React.useState<'checking' | 'signedOut' | 'ready' | 'error'>('checking');
@@ -75,8 +79,8 @@ const App: React.FC = () => {
           await consumeSsoHandoff(db);
         } catch (error) {
           // Fall through to the normal sign-in form rather than dead-ending.
-          if (active) setHandoffError(error instanceof Error ? error.message
-            : 'Could not sign you in from the NTP Superapp.');
+          if (active) setHandoffError(safeUserError(error,
+            'Automatic sign-in could not be completed. Please try signing in normally.'));
         } finally {
           if (active) setSsoBusy(false);
         }
@@ -88,6 +92,7 @@ const App: React.FC = () => {
             setPlayers([]);
             matchesRef.current = [];
             setMatches([]);
+            setCampaign(null);
             setAccess('signedOut');
           }
           return;
@@ -96,9 +101,31 @@ const App: React.FC = () => {
         if (userError) throw userError;
         const user = userData.user;
         if (!user) throw new Error('Could not verify your account.');
-        const [workspace, loadedMembership] = await Promise.all([
+
+        // Referral codes can only be supplied during sign-up. Supabase keeps
+        // the pending code with the new account until email confirmation and
+        // the first authenticated visit, when the server can safely redeem it.
+        const pendingReferral = typeof user.user_metadata?.analytics_referral_code === 'string'
+          ? user.user_metadata.analytics_referral_code.trim().toUpperCase()
+          : '';
+        if (pendingReferral) {
+          try {
+            await redeemReferral(pendingReferral);
+          } catch (referralError) {
+            console.warn('The sign-up referral code could not be redeemed.', referralError);
+          } finally {
+            // This metadata is only a delivery mechanism, never an
+            // authorization claim. The server remains the source of truth.
+            await db.auth.updateUser({ data: { analytics_referral_code: null } });
+          }
+        }
+        const [workspace, loadedMembership, activeCampaign] = await Promise.all([
           loadWorkspace(user.id),
           loadMembership(user.id),
+          loadActiveCampaign().catch(error => {
+            console.warn('The active campaign could not be loaded.', error);
+            return null;
+          }),
         ]);
         let currentMembership = loadedMembership;
         const returnUrl = new URL(window.location.href);
@@ -119,10 +146,12 @@ const App: React.FC = () => {
         matchesRef.current = workspace.matches;
         setMatches(workspace.matches);
         setMembership(currentMembership);
+        setCampaign(activeCampaign);
+        setCampaignDismissed(false);
         setAccess('ready');
       } catch (error) {
         if (active) {
-          setAccessError(error instanceof Error ? error.message : 'Could not connect to Supabase.');
+          setAccessError(safeUserError(error, 'Could not load your account. Please try again.'));
           setAccess('error');
         }
       }
@@ -161,7 +190,7 @@ const App: React.FC = () => {
         setPendingWrites(operations.current.length);
         setSyncError('');
       } catch (error) {
-        setSyncError(error instanceof Error ? error.message : 'Could not save changes.');
+        setSyncError(safeUserError(error, 'Could not save changes. Please try again.'));
         break;
       }
     }
@@ -443,6 +472,10 @@ const App: React.FC = () => {
     />
   ) : null;
 
+  const campaignOverlay = campaign && !campaignDismissed ? (
+    <CampaignPopup campaign={campaign} onClose={() => setCampaignDismissed(true)} />
+  ) : null;
+
   if (!supabase) {
     return <div className="flex min-h-[100dvh] items-center justify-center bg-iosBg p-8 text-center">
       <div><h1 className="text-xl font-bold mb-3">NTP Analytics is not configured</h1>
@@ -493,7 +526,9 @@ const App: React.FC = () => {
     return (
       <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
         {syncBanner}
+        {campaignOverlay}
         <MembershipView
+          accountId={sessionUser.id}
           membership={membership}
           email={sessionUser.email || 'Signed-in account'}
           onMembershipChange={handleMembershipChange}
@@ -509,6 +544,7 @@ const App: React.FC = () => {
   if (isAddingPlayer || editingPlayer) {
     return (
       <>{syncBanner}
+      {campaignOverlay}
       <AddPlayerView 
         playerToEdit={editingPlayer || undefined}
         onSave={handleSavePlayer} 
@@ -533,6 +569,7 @@ const App: React.FC = () => {
     const editConfig = editingSettingsMatch ? { ...editingSettingsMatch.config, existingMatchId: editingSettingsMatch.id } : undefined;
     return (
       <>{syncBanner}
+      {campaignOverlay}
       <SetupView 
         players={players} 
         onStartMatch={handleStartMatch} 
@@ -556,9 +593,11 @@ const App: React.FC = () => {
   if (viewingMatch) {
     return (
       <>{syncBanner}
+      {campaignOverlay}
       <ActiveMatchView 
         config={viewingMatch.config} 
         players={players} 
+        date={viewingMatch.date}
         initialPoints={viewingMatch.points}
         initialNotes={viewingMatch.notes}
         onCancel={() => setViewingMatch(null)}
@@ -584,9 +623,11 @@ const App: React.FC = () => {
     const currentMatch = matches.find(m => m.id === activeMatchId);
     return (
       <>{syncBanner}
+      {campaignOverlay}
       <ActiveMatchView 
         config={activeMatchConfig} 
         players={players} 
+        date={currentMatch?.date}
         initialPoints={currentMatch?.points || []}
         initialNotes={currentMatch?.notes || ""}
         onFinish={handleFinishMatch} 
@@ -612,6 +653,7 @@ const App: React.FC = () => {
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       {syncBanner}
       {paywallOverlay}
+      {campaignOverlay}
       {activeTab === Tab.Matches && (
         <MatchesView 
           matches={matches} 
@@ -636,11 +678,7 @@ const App: React.FC = () => {
           onAddPlayer={() => setIsAddingPlayer(true)}
           onEditPlayer={(player) => setEditingPlayer(player)}
           onDeletePlayer={handleDeletePlayer}
-          onUpgrade={() => setMemberPrompt({
-            title: 'Unlock player progress',
-            description: 'Membership unlocks progress charts, match-to-match comparisons, strengths and coaching focus areas for every saved player.',
-            icon: 'fa-chart-line',
-          })}
+          onUpgrade={openAccountFromPrompt}
         />
       )}
       {activeTab === Tab.Active && !activeMatchConfig && (

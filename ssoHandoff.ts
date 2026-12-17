@@ -4,8 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * Signs a coach in when they arrive from the NTP Superapp's Analytics tile.
  *
  * The superapp mints a short-lived, HMAC-signed hand-off code and sends the
- * coach here as `?sso=<code>`. The `sso-redeem` edge function — shared with
- * Tactical Drillboard, which lives in this same Supabase project — verifies the
+ * coach here as `?sso=<code>`. The `sso-redeem` edge function verifies the
  * signature and returns a one-time token we exchange for a session. No password
  * crosses between the apps, and a coach arriving this way never sees a sign-up
  * form: the account is created on first arrival, matched by email.
@@ -58,7 +57,7 @@ async function readFunctionError(error: unknown, data: unknown, fallback: string
       // Not a JSON body — fall back to the generic message below.
     }
   }
-  return error instanceof Error ? error.message : fallback;
+  return fallback;
 }
 
 async function redeem(db: SupabaseClient, code: string): Promise<void> {

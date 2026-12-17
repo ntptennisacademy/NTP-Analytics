@@ -10,6 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --experimental-strip-types tests/doublesLogic.ts && node --experimental-strip-types tests/midMatchScore.ts",
+    "security:secrets": "node scripts/checkSecrets.mjs",
+    "security:check": "npm run security:secrets && npm audit --audit-level=moderate",
     "preview": "vite preview"
   },
   "dependencies": {

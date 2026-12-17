@@ -1,6 +1,6 @@
 import React from 'react';
 import { Player, MatchConfig, CourtSurface, CourtSpeed, CourtType, ScoringType, DecidingSetFormat, ScoreSnapshot } from '../types';
-import { Header, SegmentedControl, Card } from '../components/UI';
+import { Header, SegmentedControl, Card, SectionLabel } from '../components/UI';
 import ScoreEditor, { isValidScoreSnapshot } from '../components/ScoreEditor';
 
 interface SetupViewProps {
@@ -31,7 +31,7 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
   const [surface, setSurface] = React.useState<CourtSurface>(initialConfig?.courtSurface || 'Hard');
   const [speed, setSpeed] = React.useState<CourtSpeed>(initialConfig?.courtSpeed || 'Neutral');
   const [type, setType] = React.useState<CourtType>(initialConfig?.courtType || 'Outdoor');
-  
+
   const [description, setDescription] = React.useState(initialConfig?.description || '');
   const [city, setCity] = React.useState(initialConfig?.city || '');
   const [state, setState] = React.useState(initialConfig?.state || '');
@@ -79,7 +79,7 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
     const p2 = players.find(p => p.id === p2Id);
     const p3 = players.find(p => p.id === p3Id);
     const p4 = players.find(p => p.id === p4Id);
-    
+
     onStartMatch({
       matchType,
       p1Id,
@@ -115,12 +115,6 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
     });
   };
 
-  const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <label className="text-[10px] uppercase font-bold text-iosGray ml-4 mb-2 block tracking-tight">
-      {children}
-    </label>
-  );
-
   const playerName = (id: string, fallback?: string) => players.find(player => player.id === id)?.name || fallback || '';
   const fallbackPlayerName = (id: string) => {
     if (id === initialConfig?.p1Id) return initialConfig.p1Name;
@@ -139,7 +133,7 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
       value={value}
       onChange={(event) => onChange(event.target.value)}
       aria-label={label}
-      className="w-full bg-[#E9E9EB] p-3.5 rounded-lg text-[16px] border-none focus:ring-1 focus:ring-primary appearance-none outline-none"
+      className="w-full bg-iosBg py-3 px-3 rounded-xl text-[16px] font-medium border-none"
     >
       <option value="">{label}</option>
       {players.map(player => (
@@ -160,17 +154,18 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
   const showDecidingSetOption = numSets === 3 || numSets === 5;
 
   return (
-    <div className="min-h-[100dvh] bg-iosBg pb-20">
-      <header className="sticky top-0 z-50 flex items-center justify-between border-b border-iosDivider/20 bg-iosBg/90 px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md sm:px-6 lg:pt-5">
+    <div className="form-screen min-h-[100dvh] bg-iosBg pb-20">
+      <header className="action-bar glass-header sticky top-0 z-50">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
-          <button onClick={onCancel} className="flex min-w-0 items-center gap-1 text-base font-semibold text-primary sm:text-lg">
+          <button type="button" onClick={onCancel} className="flex min-w-0 items-center gap-1 text-base font-semibold text-primary sm:text-lg">
             <i className="fa-solid fa-chevron-left shrink-0 text-sm"></i>
             <span className="truncate">{initialConfig ? 'Edit Match' : 'Matches'}</span>
           </button>
           <button
+            type="button"
             onClick={handleStart}
             disabled={!canStart}
-            className={`shrink-0 text-base font-semibold sm:text-lg ${canStart ? 'text-primary' : 'text-iosGray opacity-40'}`}
+            className="form-submit"
           >
             {initialConfig ? 'Save Changes' : 'Start Match'}
           </button>
@@ -179,9 +174,9 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
 
       <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pt-2 sm:px-6">
         <section>
-          <SectionLabel>Match Type</SectionLabel>
+          <h1 className="mb-4 text-3xl tracking-tight font-bold">{initialConfig ? 'Match settings' : 'New match'}</h1>
           <Card className="p-4">
-            <SegmentedControl
+            <SegmentedControl ariaLabel="Match type"
               options={[{ label: 'Singles', value: 'Singles' }, { label: 'Doubles', value: 'Doubles' }]}
               value={matchType}
               onChange={(v: any) => {
@@ -196,11 +191,12 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         <section className="mt-6">
           <SectionLabel>Players</SectionLabel>
           <Card>
-            <button 
+            <button
+              type="button"
               onClick={onAddNewPlayer}
               className="w-full text-left px-4 py-4 text-primary font-bold text-[16px] border-b border-iosDivider/50"
             >
-              Add New Player
+              <i className="fa-solid fa-plus mr-2" aria-hidden="true"/>Add player
             </button>
             <div className="p-4 space-y-4">
               {matchType === 'Singles' ? (
@@ -212,8 +208,8 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
                       <button
                         type="button"
                         key={id || index}
-                        onClick={() => id && chooseServer(id)}
-                        className={`flex-1 min-w-0 py-2 px-2 text-xs font-semibold rounded-md transition-all ${serverId === id && id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
+                        aria-pressed={Boolean(id && serverId === id)} disabled={!id} onClick={() => id && chooseServer(id)}
+                        className={`flex-1 min-w-0 min-h-11 py-2 px-2 text-sm font-semibold rounded-md transition-all ${serverId === id && id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
                       >
                         <span className="block truncate">{id ? `${playerName(id, fallbackPlayerName(id))} Serving` : `Player ${index + 1} Serving`}</span>
                       </button>
@@ -223,12 +219,12 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
               ) : (
                 <>
                   <div className="rounded-xl border border-primary/10 bg-primary/[0.03] p-3 space-y-3">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-primary">Team 1</p>
+                    <p className="text-xs font-semibold tracking-normal text-primary">Team 1</p>
                     {playerSelect(p1Id, setP1Id, 'Team 1, Player 1', initialConfig?.p1Name)}
                     {playerSelect(p3Id, setP3Id, 'Team 1, Player 2', initialConfig?.p3Name)}
                   </div>
                   <div className="rounded-xl border border-iosDivider/40 bg-[#F7F7F9] p-3 space-y-3">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-iosGray">Team 2</p>
+                    <p className="text-xs font-semibold tracking-normal text-iosGray">Team 2</p>
                     {playerSelect(p2Id, setP2Id, 'Team 2, Player 1', initialConfig?.p2Name)}
                     {playerSelect(p4Id, setP4Id, 'Team 2, Player 2', initialConfig?.p4Name)}
                   </div>
@@ -236,19 +232,21 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
                   Players rotate serves in the order shown within each team, starting with your selected first server.
                 </p>
                   <div>
-                    <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-iosGray">First Server</p>
-                    <div className="grid grid-cols-2 gap-1 bg-[#E9E9EB] p-1 rounded-lg">
+                    <p className="mb-2 text-xs font-semibold tracking-normal text-iosGray">First Server</p>
+                    {!selectedPlayerIds.some(Boolean) ? (
+                      <p className="text-sm text-iosGray">Select players above to choose who serves first.</p>
+                    ) : <div className="grid grid-cols-2 gap-1 bg-[#E9E9EB] p-1 rounded-lg">
                       {selectedPlayerIds.filter(Boolean).map((id, index) => (
                         <button
                           type="button"
                           key={id}
-                          onClick={() => chooseServer(id)}
-                          className={`min-w-0 py-2 px-2 text-xs font-semibold rounded-md transition-all ${serverId === id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
+                          aria-pressed={serverId === id} onClick={() => chooseServer(id)}
+                          className={`min-w-0 min-h-11 py-2 px-2 text-sm font-semibold rounded-md transition-all ${serverId === id ? 'bg-white shadow-sm text-black' : 'text-black/60'}`}
                         >
                           <span className="block truncate">{playerName(id, fallbackPlayerName(id)) || `Player ${index + 1}`}</span>
                         </button>
                       ))}
-                    </div>
+                    </div>}
                   </div>
                 </>
               )}
@@ -258,9 +256,9 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         </section>
 
         <section className="mt-6">
-          <SectionLabel>Starting Score</SectionLabel>
+          <SectionLabel>Starting score</SectionLabel>
           <Card className="p-4 space-y-4">
-            <SegmentedControl
+            <SegmentedControl ariaLabel="Starting score"
               options={[
                 { label: 'Start at 0-0', value: 'fresh' },
                 { label: 'Join Mid-Match', value: 'mid-match' },
@@ -297,9 +295,10 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         </section>
 
         <section className="mt-6">
-          <SectionLabel>Number of Sets</SectionLabel>
+          <SectionLabel>Number of sets</SectionLabel>
           <Card className="p-4">
             <SegmentedControl
+              className="set-count" ariaLabel="Number of sets"
               options={[
                 { label: '1', value: 1 },
                 { label: membershipActive ? '3' : '3 🔒', value: 3 },
@@ -323,9 +322,9 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
 
         {showDecidingSetOption && (
           <section className="mt-6">
-            <SectionLabel>Deciding Set Format</SectionLabel>
+            <SectionLabel>Deciding set format</SectionLabel>
             <Card className="p-4">
-              <SegmentedControl
+              <SegmentedControl ariaLabel="Deciding set format"
                 options={[
                   { label: 'Full Set', value: 'Full Set' },
                   { label: 'Super Tiebreak (10pt)', value: 'Super Tiebreak' }
@@ -338,13 +337,14 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         )}
 
         <section className="mt-6">
-          <SectionLabel>Number of Games per Set</SectionLabel>
+          <SectionLabel>Games per set</SectionLabel>
           <Card className="p-4 pt-6">
-            <input 
-              type="range" 
-              min="2" 
-              max="10" 
-              value={gamesPerSet} 
+            <input
+              type="range"
+              aria-label="Games per set"
+              min="2"
+              max="10"
+              value={gamesPerSet}
               onChange={(e) => setGamesPerSet(parseInt(e.target.value))}
               className="w-full accent-primary h-1 bg-iosBg rounded-lg appearance-none cursor-pointer mb-6"
             />
@@ -357,9 +357,9 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         </section>
 
         <section className="mt-6">
-          <SectionLabel>Scoring Type</SectionLabel>
+          <SectionLabel>Scoring type</SectionLabel>
           <Card className="p-4">
-            <SegmentedControl
+            <SegmentedControl ariaLabel="Scoring type"
               options={[{ label: 'Simple', value: 'Simple' }, { label: 'Shot Stats', value: 'Shot Stats' }]}
               value={scoringType}
               onChange={(v: any) => setScoringType(v)}
@@ -369,42 +369,45 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
 
         {scoringType === 'Shot Stats' && (
           <section className="mt-6">
-            <SectionLabel>Advanced Tracking</SectionLabel>
+            <SectionLabel>Advanced tracking</SectionLabel>
             <Card className="divide-y divide-iosDivider/30">
-              <div className="flex items-center px-4 py-3 justify-between">
+              <div className="flex items-center px-4 py-3 justify-between gap-3">
                 <div className="flex flex-col">
                   <span className="text-[16px] font-medium">Serve Placement & Type</span>
-                  <span className="text-[10px] text-iosGray font-bold uppercase tracking-tighter">Deuce/Ad, T/Body/Wide</span>
+                  <span className="text-xs text-iosGray font-medium">Deuce/Ad, T/Body/Wide</span>
                 </div>
-                <input 
-                  type="checkbox" 
-                  checked={trackServe} 
+                <input
+                  type="checkbox"
+                  aria-label="Track serve placement and type"
+                  checked={trackServe}
                   onChange={e => setTrackServe(e.target.checked)}
-                  className="w-6 h-6 accent-primary"
+                  className="tracking-switch" role="switch"
                 />
               </div>
-              <div className="flex items-center px-4 py-3 justify-between">
+              <div className="flex items-center px-4 py-3 justify-between gap-3">
                 <div className="flex flex-col">
                   <span className="text-[16px] font-medium">Shot Placement</span>
-                  <span className="text-[10px] text-iosGray font-bold uppercase tracking-tighter">Cross, Middle, Line</span>
+                  <span className="text-xs text-iosGray font-medium">Cross, Middle, Line</span>
                 </div>
-                <input 
-                  type="checkbox" 
-                  checked={trackShotPlacement} 
+                <input
+                  type="checkbox"
+                  aria-label="Track shot placement"
+                  checked={trackShotPlacement}
                   onChange={e => setTrackShotPlacement(e.target.checked)}
-                  className="w-6 h-6 accent-primary"
+                  className="tracking-switch" role="switch"
                 />
               </div>
-              <div className="flex items-center px-4 py-3 justify-between">
+              <div className="flex items-center px-4 py-3 justify-between gap-3">
                 <div className="flex flex-col">
                   <span className="text-[16px] font-medium">Error Anatomy</span>
-                  <span className="text-[10px] text-iosGray font-bold uppercase tracking-tighter">Net, Long, Wide</span>
+                  <span className="text-xs text-iosGray font-medium">Net, Long, Wide</span>
                 </div>
-                <input 
-                  type="checkbox" 
-                  checked={trackErrorType} 
+                <input
+                  type="checkbox"
+                  aria-label="Track error anatomy"
+                  checked={trackErrorType}
                   onChange={e => setTrackErrorType(e.target.checked)}
-                  className="w-6 h-6 accent-primary"
+                  className="tracking-switch" role="switch"
                 />
               </div>
             </Card>
@@ -412,14 +415,14 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
         )}
 
         <section className="mt-6">
-          <SectionLabel>Match Options</SectionLabel>
+          <SectionLabel>Match options</SectionLabel>
           <Card className="p-4 space-y-4">
-            <SegmentedControl
+            <SegmentedControl ariaLabel="Advantage scoring"
               options={[{ label: 'Ad Scoring', value: 'ad' }, { label: 'No-Ad Scoring', value: 'no-ad' }]}
               value={adScoring ? 'ad' : 'no-ad'}
               onChange={(v) => setAdScoring(v === 'ad')}
             />
-            <SegmentedControl
+            <SegmentedControl ariaLabel="Tie-break"
               options={[{ label: 'Tie Break', value: 'tb' }, { label: 'No Tie Break', value: 'no-tb' }]}
               value={tieBreak ? 'tb' : 'no-tb'}
               onChange={(v) => setTieBreak(v === 'tb')}
@@ -427,13 +430,13 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
           </Card>
         </section>
 
-        <section className="mt-6">
-           <SectionLabel>Match Details</SectionLabel>
+        <details className="optional-settings">
+          <summary>Match details<span>Optional</span></summary>
            <Card className="divide-y divide-iosDivider/30">
               <label className="flex items-center justify-between gap-4 px-4 py-3">
                 <span className="text-[16px] font-medium">Description</span>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   placeholder="Match Description"
                   className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
                   value={description}
@@ -442,8 +445,8 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
               </label>
               <label className="flex items-center justify-between gap-4 px-4 py-3">
                 <span className="text-[16px] font-medium">Round #</span>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   placeholder="e.g. Final, R16"
                   className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent outline-none appearance-none"
                   value={round}
@@ -451,41 +454,33 @@ const SetupView: React.FC<SetupViewProps> = ({ players, onStartMatch, onCancel, 
                 />
               </label>
            </Card>
-        </section>
+        </details>
 
-        <section className="mt-6 pb-12">
-          <SectionLabel>Location and Weather</SectionLabel>
+        <details className="optional-settings">
+          <summary>Location and court<span>Optional</span></summary>
           <Card className="divide-y divide-iosDivider/30">
-            <button
-              type="button"
-              disabled
-              title="Automatic location and weather lookup is not connected yet."
-              className="w-full cursor-not-allowed p-4 text-center text-iosGray text-[15px] font-bold"
-            >
-              Location &amp; Weather Auto-fill — Coming Soon
-            </button>
-            <div className="flex items-center justify-between gap-4 px-4 py-3">
+            <label className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-[16px] font-medium">City</span>
               <input type="text" placeholder="City" value={city} onChange={e=>setCity(e.target.value)} className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
-            </div>
-            <div className="flex items-center justify-between gap-4 px-4 py-3">
+            </label>
+            <label className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-[16px] font-medium">State</span>
               <input type="text" placeholder="State" value={state} onChange={e=>setState(e.target.value)} className="min-w-0 flex-1 text-right text-iosGray border-none focus:ring-0 text-[16px] bg-transparent appearance-none" />
-            </div>
+            </label>
             <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Surface</span>
-              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Hard', value:'Hard'}, {label:'Clay', value:'Clay'}, {label:'Grass', value:'Grass'}]} value={surface} onChange={(v: any) => setSurface(v)} />
+              <SegmentedControl ariaLabel="Court surface" className="sm:max-w-[240px]" options={[{label:'Hard', value:'Hard'}, {label:'Clay', value:'Clay'}, {label:'Grass', value:'Grass'}]} value={surface} onChange={(v: any) => setSurface(v)} />
             </div>
             <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Speed</span>
-              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Slow', value:'Slow'}, {label:'Neutral', value:'Neutral'}, {label:'Fast', value:'Fast'}]} value={speed} onChange={(v: any) => setSpeed(v)} />
+              <SegmentedControl ariaLabel="Court speed" className="sm:max-w-[240px]" options={[{label:'Slow', value:'Slow'}, {label:'Neutral', value:'Neutral'}, {label:'Fast', value:'Fast'}]} value={speed} onChange={(v: any) => setSpeed(v)} />
             </div>
             <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[16px] font-medium">Court Type</span>
-              <SegmentedControl className="sm:max-w-[240px]" options={[{label:'Outdoor', value:'Outdoor'}, {label:'Indoor', value:'Indoor'}]} value={type} onChange={(v: any) => setType(v)} />
+              <SegmentedControl ariaLabel="Court type" className="sm:max-w-[240px]" options={[{label:'Outdoor', value:'Outdoor'}, {label:'Indoor', value:'Indoor'}]} value={type} onChange={(v: any) => setType(v)} />
             </div>
           </Card>
-        </section>
+        </details>
       </div>
     </div>
   );

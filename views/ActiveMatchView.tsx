@@ -1,3 +1,4 @@
+import { Scoreboard } from '../components/Scoreboard';
 import React from 'react';
 import { MatchConfig, Player, Point, Outcome, ShotKind, ShotLocation, ErrorType, ServePlacement, ServeType, CourtSide, ScoreSnapshot } from '../types';
 import { Card, SegmentedControl } from '../components/UI';
@@ -8,6 +9,7 @@ import { CurrentScore, calculateNewScore, calculateStats, DetailedStat, calculat
 interface ActiveMatchViewProps {
   config: MatchConfig;
   players: Player[];
+  date?: string;
   initialPoints?: Point[];
   initialNotes?: string;
   onFinish?: (points: Point[]) => void;
@@ -22,14 +24,15 @@ interface ActiveMatchViewProps {
   onUpgrade?: () => void;
 }
 
-const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({ 
-  config, 
-  players, 
-  initialPoints = [], 
+const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
+  config,
+  players,
+  date,
+  initialPoints = [],
   initialNotes = "",
-  onFinish, 
+  onFinish,
   onPause,
-  onCancel, 
+  onCancel,
   onEditSettings,
   onUpdateNotes,
   onUndo,
@@ -48,7 +51,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const [exportError, setExportError] = React.useState('');
   const [showScoreEditor, setShowScoreEditor] = React.useState(false);
   const [scoreDraft, setScoreDraft] = React.useState<ScoreSnapshot | null>(null);
-  
+
   const [score, setScore] = React.useState<CurrentScore>(() => getScoreDetails(initialPoints, config));
 
   React.useEffect(() => {
@@ -56,9 +59,25 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   }, [config, points]);
 
   const [serveNumber, setServeNumber] = React.useState<1 | 2>(1);
+  const scrollArea = React.useRef<HTMLDivElement>(null);
+  const [atScore, setAtScore] = React.useState(true);
+  const analysisStart = React.useRef<HTMLDivElement>(null);
   const [activeSubTab, setActiveSubTab] = React.useState<'Match Stats' | 'Shot Stats' | 'Serve Analysis' | 'Match Log'>('Match Stats');
   const [pointModal, setPointModal] = React.useState<{ show: boolean; winnerId: string; loserId: string }>({ show: false, winnerId: '', loserId: '' });
   const [showMoreMenu, setShowMoreMenu] = React.useState(false);
+
+  React.useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (isNotesOpen) setIsNotesOpen(false);
+      else if (showExportPrompt) setShowExportPrompt(false);
+      else if (showScoreEditor) { setShowScoreEditor(false); setScoreDraft(null); }
+      else if (showMoreMenu) setShowMoreMenu(false);
+      else if (pointModal.show) setPointModal({ show: false, winnerId: '', loserId: '' });
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isNotesOpen, pointModal.show, showExportPrompt, showMoreMenu, showScoreEditor]);
 
   const playerFor = (id: string, fallbackName: string): Player => players.find(player => player.id === id) || {
     id,
@@ -100,7 +119,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
     const playedSets = Array.from<number>(
       new Set<number>(points.map(p => p.scoreAtStart.p1Sets + p.scoreAtStart.p2Sets + 1))
     ).sort((a: number, b: number) => a - b);
-    
+
     const options = [{ label: 'Full Match', value: 'Full Match' }];
     if (playedSets.length === 0) {
       options.push({ label: 'Set 1', value: 'Set 1' });
@@ -132,11 +151,11 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
   const handlePointClick = (winnerId: string) => {
     if (isReadOnly || score.isMatchOver) return;
-    
+
     // Carry over values logged during the point
     if (preServePlacement) setServePlacement(preServePlacement);
     if (preServeType) setServeType(preServeType);
-    
+
     const losingTeam = getPlayerSide(config, winnerId) === 'p1' ? team2Players : team1Players;
     const defaultLoser = losingTeam.find(player => player.id === score.servingPlayerId) || losingTeam[0];
     setPointModal({ show: true, winnerId, loserId: defaultLoser.id });
@@ -286,30 +305,30 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         <title>${escapeHtml(subjectPlayer.name)} — NTP Match Analysis</title>
         ${includePrintControls ? printStylesheet : `
         <style>
-          body { font-family: 'Arial', sans-serif; color: #000000; margin: 0; padding: 20px; }
-          .report-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 5px solid #000000; padding-bottom: 15px; margin-bottom: 40px; }
+          body { font-family: 'Arial', sans-serif; color: #15243a; margin: 0; padding: 20px; }
+          .report-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0F5CCE; padding-bottom: 15px; margin-bottom: 40px; }
           .logo-container { width: 340px; }
-          h1 { font-size: 24pt; font-weight: bold; text-transform: uppercase; margin: 0; padding: 0; color: #000000; text-align: right; }
+          h1 { font-size: 21pt; font-weight: bold;  margin: 0; padding: 0; color: #15243a; text-align: right; }
           .meta-info { font-size: 14pt; margin-bottom: 40px; width: 100%; border-collapse: collapse; }
           .meta-info td { padding: 6px 0; font-weight: bold; }
           .meta-info td span { font-weight: normal; margin-left: 15px; }
-          .section-title { font-size: 18pt; font-weight: bold; border-bottom: 2px solid #000000; padding-bottom: 5px; margin-bottom: 25px; text-transform: uppercase; margin-top: 40px; color: #000000; }
+          .section-title { font-size: 16pt; font-weight: bold; border-bottom: 2px solid #000000; padding-bottom: 5px; margin-bottom: 25px;  margin-top: 40px; color: #15243a; }
           .stats-grid { width: 100%; border-collapse: collapse; }
           .stats-grid td { width: 50%; vertical-align: top; padding: 0 20px 0 0; }
           .group-header { font-size: 14pt; font-weight: bold; color: #0F5CCE; border-left: 6px solid #0F5CCE; padding-left: 10px; margin: 30px 0 15px 0; }
           .stat-line { width: 100%; font-size: 11pt; border-bottom: 1px solid #eeeeee; margin-bottom: 6px; padding: 4px 0; }
-          .stat-label { float: left; text-transform: uppercase; font-size: 10pt; }
-          .stat-value { float: right; font-weight: bold; color: #000000; }
+          .stat-label { float: left;  font-size: 10pt; }
+          .stat-value { float: right; font-weight: bold; color: #15243a; }
           .clear { clear: both; }
           .total-line { font-weight: bold; border-top: 2px solid #000000 !important; margin-top: 5px; padding-top: 5px; }
           .bar-container { background: #f0f0f0; height: 12px; border-radius: 6px; margin-top: 4px; overflow: hidden; }
           .bar-fill { background: #0F5CCE; height: 100%; }
           .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
           .analysis-card { background: #ffffff; border: 1px solid #eeeeee; padding: 12px; border-radius: 8px; text-align: center; }
-          .analysis-val { font-size: 16pt; font-weight: black; margin: 5px 0; }
-          .analysis-label { font-size: 9pt; font-weight: bold; color: #666666; text-transform: uppercase; }
+          .analysis-val { font-size: 16pt; font-weight: bold; margin: 5px 0; }
+          .analysis-label { font-size: 9pt; font-weight: bold; color: #666666;  }
           .notes-box { margin-top: 60px; border-top: 3px solid #000000; padding-top: 25px; font-size: 12pt; }
-          .notes-title { font-weight: bold; text-transform: uppercase; margin-bottom: 12px; font-size: 14pt; color: #000000; }
+          .notes-title { font-weight: bold;  margin-bottom: 12px; font-size: 14pt; color: #15243a; }
           .print-toolbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -20px -20px 24px; padding: 12px 20px; background: #0F5CCE; color: #ffffff; font-size: 10pt; font-weight: bold; }
           @media print { body { padding: 0; } .print-toolbar { display: none; } }
         </style>
@@ -322,9 +341,9 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         </div>` : ''}
         <div class="report-header">
           <div class="logo-container">${logoSVG}</div>
-          <h1>POST-MATCH ANALYSIS</h1>
+          <h1>Post-match analysis</h1>
         </div>
-        
+
         <table class="meta-info">
           <tr><td>NAME: <span>${escapeHtml(subjectPlayer.name)}</span></td></tr>
           <tr><td>OPPONENT${opponentPlayers.length > 1 ? 'S' : ''}: <span>${escapeHtml(teamLabel(opponentPlayers))}</span></td></tr>
@@ -410,7 +429,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               const winPct = s.total > 0 ? (s.won / s.total * 100).toFixed(0) : '0';
               return `
               <td class="serve-result" style="padding: 12px; border: 1px solid #eeeeee;">
-                <div class="serve-result-value" style="font-size: 14pt; font-weight: black;">${winPct}%</div>
+                <div class="serve-result-value" style="font-size: 14pt; font-weight: bold;">${winPct}%</div>
                 <div class="serve-result-label" style="font-size: 7pt; color: #666; font-weight: bold;">WIN RATE</div>
                 <div class="analysis-subcaption" style="font-size: 7pt; color: #999; margin-top: 2px;">${s.aces} Aces / ${s.total} Pts</div>
               </td>`;
@@ -549,7 +568,8 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   };
 
   const handleBack = () => {
-    if (!isReadOnly && !score.isMatchOver && onPause) onPause(points);
+    // Opening and closing a saved match should never queue a write.
+    if (!isReadOnly && !score.isMatchOver && points !== initialPoints) onPause?.(points);
     onCancel();
   };
 
@@ -565,12 +585,14 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   const pointWinner = matchPlayers.find(player => player.id === pointModal.winnerId);
 
   const BlueBtn: React.FC<{ label: string; active: boolean; onClick: () => void; className?: string }> = ({ label, active, onClick, className = "" }) => (
-    <button 
+    <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className={`py-3.5 px-4 rounded-xl font-bold transition-all duration-200 border-2 text-[15px] ${
-        active 
-          ? 'bg-primary text-white border-primary shadow-lg ring-2 ring-primary/20' 
-          : 'bg-white text-primary border-primary hover:bg-primary/5 active:scale-[0.98]'
+      className={`py-3.5 px-2 rounded-xl font-semibold transition-colors border text-[15px] ${
+        active
+          ? 'bg-primary text-white border-primary shadow-sm ring-2 ring-primary/20'
+          : 'bg-iosBg text-slate-800 border-transparent hover:bg-blue-50 active:scale-[0.98]'
       } ${className}`}
     >
       {label}
@@ -578,28 +600,24 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
   );
 
   return (
-    <div className="relative mx-auto flex h-[100dvh] w-full max-w-5xl flex-col overflow-hidden bg-iosBg">
-      <button 
-        onClick={() => setIsNotesOpen(true)}
-        className="absolute right-4 top-1/2 z-[60] flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full border border-iosDivider/50 bg-white text-primary shadow-xl transition-transform active:scale-90"
-      >
-        <i className="fa-solid fa-pen-to-square"></i>
-      </button>
-
-      <header className="sticky top-0 z-[70] flex items-center justify-between border-b border-iosDivider/20 bg-white/90 px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md lg:pt-5">
-        <button onClick={handleBack} className="text-primary flex items-center gap-1 font-semibold">
+    <div className="live-view relative mx-auto flex h-[100dvh] w-full max-w-4xl flex-col overflow-hidden bg-iosBg">
+      <header className="action-bar glass-header sticky top-0 z-[70] flex items-center justify-between">
+        <button type="button" onClick={handleBack} className="text-primary flex items-center gap-1 font-semibold">
           <i className="fa-solid fa-chevron-left text-sm"></i> Matches
         </button>
-        <div className="flex items-center gap-4 text-primary relative">
-          <button onClick={handleUndo} disabled={points.length === 0} className={points.length === 0 ? 'opacity-30' : 'active:scale-90 transition-transform'}>
-            <i className="fa-solid fa-rotate-left"></i>
+        <div className="live-tools flex items-center text-primary relative">
+          <button type="button" onClick={() => setIsNotesOpen(true)} className="flex items-center gap-1.5 text-sm font-semibold">
+            <i className="fa-regular fa-pen-to-square" aria-hidden="true"/><span>Notes</span>
+          </button>
+          <button type="button" onClick={handleUndo} disabled={points.length === 0} className={`flex items-center gap-1.5 text-sm font-bold ${points.length === 0 ? 'opacity-30' : 'active:scale-[0.98] transition-transform'}`}>
+            <i className="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Undo</span>
           </button>
           <div className="relative">
-            <button onClick={(e) => { e.stopPropagation(); setShowMoreMenu(!showMoreMenu); }} className="active:scale-90 transition-transform">
-              <i className="fa-solid fa-ellipsis"></i>
+            <button type="button" onClick={(e) => { e.stopPropagation(); setShowMoreMenu(!showMoreMenu); }} aria-expanded={showMoreMenu} aria-haspopup="menu" className="flex items-center gap-1.5 text-sm font-bold active:scale-[0.98] transition-transform">
+              <i className="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span>
             </button>
             {showMoreMenu && (
-              <div className="absolute right-0 top-10 w-52 bg-white border border-iosDivider rounded-xl shadow-2xl py-1 z-[80] overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right">
+              <div className="absolute right-0 top-10 w-52 bg-white border border-iosDivider rounded-xl shadow-xl py-1 z-[80] overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right">
                 <button onClick={() => { setShowMoreMenu(false); onEditSettings?.(config); }} className="w-full text-left px-4 py-4 text-sm font-semibold hover:bg-iosBg flex items-center gap-3 border-b border-iosDivider/10">
                   <i className="fa-solid fa-gear text-primary opacity-60"></i> Edit Match Settings
                 </button>
@@ -620,7 +638,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                 >
                   <i className="fa-solid fa-file-export text-primary opacity-60"></i>
                   <span className="flex-1">Export Match</span>
-                  {!membershipActive && <i className="fa-solid fa-lock text-[10px] text-primary" aria-label="Member feature" />}
+                  {!membershipActive && <i className="fa-solid fa-lock text-xs text-primary" aria-label="Member feature" />}
                 </button>
               </div>
             )}
@@ -630,67 +648,17 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
       {showMoreMenu && <div className="fixed inset-0 z-[65] bg-transparent" onClick={() => setShowMoreMenu(false)} />}
 
-      <div className="flex-1 overflow-y-auto pb-44">
-        <div className="p-4">
-          <Card className="p-0 border-none shadow-md overflow-hidden">
-            <div className="bg-primary text-white px-4 py-2.5 text-[10px] font-bold flex justify-between uppercase tracking-widest items-center">
-              <span>{new Date(config.existingMatchId ? Number(config.existingMatchId) : Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
-            </div>
-            <div className="p-4 space-y-4 bg-white">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                  {isDoubles ? (
-                    <>
-                      <div className="flex -space-x-2">
-                        {team1Players.map(player => <div key={player.id} className="w-8 h-8 rounded-full bg-primary ring-2 ring-white flex items-center justify-center text-white text-[12px] font-black uppercase">{player.name[0]}</div>)}
-                      </div>
-                      <div>
-                        <span className="block text-[9px] font-black uppercase tracking-widest text-primary">Team 1</span>
-                        <span className="text-sm font-bold">{teamLabel(team1Players)}</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p1.name[0]}</div>
-                      <span className="text-sm font-bold">{p1.name}</span>
-                    </>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {score.setHistory.map((s, idx) => <span key={idx} className="text-iosGray text-sm font-bold opacity-60">{s.p1}</span>)}
-                  {!score.isMatchOver && <span className="font-black text-xl tabular-nums">{score.p1Games}</span>}
-                </div>
-              </div>
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                  {isDoubles ? (
-                    <>
-                      <div className="flex -space-x-2">
-                        {team2Players.map(player => <div key={player.id} className="w-8 h-8 rounded-full bg-[#1C1C1E] ring-2 ring-white flex items-center justify-center text-white text-[12px] font-black uppercase">{player.name[0]}</div>)}
-                      </div>
-                      <div>
-                        <span className="block text-[9px] font-black uppercase tracking-widest text-iosGray">Team 2</span>
-                        <span className="text-sm font-bold">{teamLabel(team2Players)}</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase">{p2.name[0]}</div>
-                      <span className="text-sm font-bold">{p2.name}</span>
-                    </>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {score.setHistory.map((s, idx) => <span key={idx} className="text-iosGray text-sm font-bold opacity-60">{s.p2}</span>)}
-                  {!score.isMatchOver && <span className="font-black text-xl tabular-nums">{score.p2Games}</span>}
-                </div>
-              </div>
-            </div>
+      <div ref={scrollArea} className="flex-1 overflow-y-auto pb-44"
+        onScroll={event => setAtScore(event.currentTarget.scrollTop < 100)}>
+        <div className="mx-4 mb-3 mt-1">
+          <Card className="live-summary">
+            <Scoreboard compact score={score} config={config} date={date} completed={isReadOnly || score.isMatchOver}
+              names={isDoubles ? [teamLabel(team1Players), teamLabel(team2Players)] : [p1.name, p2.name]} />
           </Card>
         </div>
 
-        {isDoubles ? (
-          <div className="grid grid-cols-2 gap-3 px-4 pb-6 pt-2">
+        {!isReadOnly && !score.isMatchOver && (isDoubles ? (
+          <div className="point-controls">
             {[
               { side: 'p1' as const, players: team1Players, points: score.p1Points, color: 'text-primary', label: 'Team 1' },
               { side: 'p2' as const, players: team2Players, points: score.p2Points, color: 'text-black', label: 'Team 2' },
@@ -700,10 +668,10 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                 key={team.label}
                 onClick={() => handleTeamPointClick(team.side)}
                 disabled={isReadOnly || score.isMatchOver}
-                aria-label={`Record point for ${team.label}: ${teamLabel(team.players)}`}
+                aria-label={`Record point for ${team.label}: ${team.players.map(player => player.name + (player.id === score.servingPlayerId ? " serving" : "")).join(", ")}`}
                 className="min-w-0 rounded-2xl bg-white p-3 text-center shadow-sm transition-transform active:scale-[0.98] disabled:cursor-default"
               >
-                <span className="text-[9px] font-black uppercase tracking-widest text-iosGray">{team.label}</span>
+                <span className="text-xs font-semibold tracking-normal text-iosGray">{team.label}</span>
                 <span className={`block text-7xl scoreboard-font tracking-tighter tabular-nums ${team.color}`}>{team.points}</span>
                 <div className="mt-2 grid grid-cols-1 gap-2">
                   {team.players.map(player => (
@@ -711,8 +679,8 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                       key={player.id}
                       className="relative min-w-0 rounded-xl border border-iosDivider/30 bg-iosBg px-2 py-2 text-xs font-bold text-black"
                     >
-                      {score.servingPlayerId === player.id && !score.isMatchOver && <span className="absolute left-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-yellow-400" aria-label="Serving" />}
-                      <span className="block truncate px-2">{player.name}</span>
+                      {score.servingPlayerId === player.id && !score.isMatchOver && <span className="server-dot absolute left-1 top-1/2 -translate-y-1/2" aria-label="Serving" />}
+                      <span className="block break-words px-2">{player.name}</span>
                     </div>
                   ))}
                 </div>
@@ -720,33 +688,34 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
             ))}
           </div>
         ) : (
-          <div className="px-6 pb-6 pt-2 flex justify-between relative items-center">
-            <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p1.id)}>
-              {!score.isMatchOver && score.servingPlayerId === p1.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute left-4 top-2 animate-pulse" />}
-              <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p1.name[0]}</span>
-              <span className="text-8xl scoreboard-font text-primary tracking-tighter tabular-nums">{score.p1Points}</span>
-            </div>
-            <div className="flex flex-col items-center flex-1 cursor-pointer" onClick={() => handlePointClick(p2.id)}>
-              {!score.isMatchOver && score.servingPlayerId === p2.id && <div className="w-2.5 h-2.5 bg-yellow-400 rounded-full absolute right-4 top-2 animate-pulse" />}
-              <span className="text-sm font-bold text-iosGray mb-1 uppercase">{p2.name[0]}</span>
-              <span className="text-8xl scoreboard-font text-black tracking-tighter tabular-nums">{score.p2Points}</span>
-            </div>
+          <div className="point-controls">
+            {[p1, p2].map((player, i) => (
+              <button type="button" key={player.id} aria-label={`Record point for ${player.name}${score.servingPlayerId === player.id ? ", serving" : ""}`}
+                onClick={() => handlePointClick(player.id)}>
+                <span className="flex items-center justify-center gap-2 text-sm font-semibold">
+                  {score.servingPlayerId === player.id && <span className="server-dot" aria-label="Serving" />}
+                  <span className="truncate">{player.name}</span>
+                </span>
+                <span className="scoreboard-font">{i === 0 ? score.p1Points : score.p2Points}</span>
+              </button>
+            ))}
           </div>
-        )}
+        ))}
 
         {!isReadOnly && !score.isMatchOver && (
-          <div className="flex justify-center mb-4 -mt-2">
+          <div className="flex justify-center mb-2">
             <button
               type="button"
               onClick={() => setShowRallyCounter(!showRallyCounter)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[9px] font-black uppercase tracking-widest transition-all duration-300 shadow-sm active:scale-95 ${
-                showRallyCounter 
-                  ? 'bg-primary text-white border-primary shadow-md' 
+              aria-pressed={showRallyCounter}
+              className={`flex items-center gap-2 px-4 min-h-11 rounded-full border text-sm font-semibold transition-colors ${
+                showRallyCounter
+                  ? 'bg-primary text-white border-primary shadow-md'
                   : 'bg-white text-primary border-primary/20 hover:bg-neutral-50 hover:border-primary/40'
               }`}
             >
-              <i className="fa-solid fa-baseball text-[9px]"></i>
-              <span>Rally Clicker</span>
+              <i className="fa-solid fa-plus text-xs"></i>
+              <span>Rally counter</span>
             </button>
           </div>
         )}
@@ -754,40 +723,41 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         {!isReadOnly && !score.isMatchOver && showRallyCounter && (
           <div className="px-4 mb-5 animate-in fade-in slide-in-from-top-2 duration-200">
             <div className="bg-[#F2F2F7] border border-[#C6C6C8]/30 rounded-2xl p-2.5 shadow-sm">
-              <div 
-                className="bg-white hover:bg-[#EAEAEF] active:scale-[0.99] border border-[#C6C6C8]/40 rounded-xl p-4 flex items-center justify-between cursor-pointer transition-all select-none shadow-sm"
+              <button
+                type="button"
+                className="w-full bg-white hover:bg-[#EAEAEF] active:scale-[0.99] border border-[#C6C6C8]/40 rounded-xl p-4 flex items-center justify-between cursor-pointer transition-all select-none shadow-sm"
                 onClick={() => setRallyLength(prev => prev + 1)}
               >
                 <div className="flex flex-col items-start gap-0.5">
-                  <span className="text-[11px] uppercase font-black text-primary/80 tracking-widest leading-none">Tap to Add Hit</span>
-                  <span className="text-[9px] text-iosGray font-medium leading-none mt-1">Tap this entire area during a rally</span>
+                  <span className="text-[11px] font-semibold text-primary/80 tracking-normal leading-none">Tap to Add Hit</span>
+                  <span className="text-xs text-iosGray font-medium leading-none mt-1">Tap this entire area during a rally</span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <span className="text-4xl font-black tracking-tight text-primary tabular-nums leading-none">{rallyLength}</span>
+                  <span className="text-4xl font-semibold tracking-tight text-primary tabular-nums leading-none">{rallyLength}</span>
                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
                     <i className="fa-solid fa-baseball text-sm"></i>
                   </div>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
         )}
 
         {!isReadOnly && !score.isMatchOver && (
           <div className="px-4 mb-6 space-y-4">
-            <SegmentedControl options={[{ label: 'First Serve', value: 1 }, { label: 'Second Serve', value: 2 }]} value={serveNumber} onChange={(v: any) => setServeNumber(v)} />
-            
+            <SegmentedControl ariaLabel="Serve number" options={[{ label: 'First Serve', value: 1 }, { label: 'Second Serve', value: 2 }]} value={serveNumber} onChange={(v: any) => setServeNumber(v)} />
+
             {config.trackServe && config.scoringType === 'Shot Stats' && (
               <div className="bg-white/50 rounded-2xl p-3 border border-iosDivider/10 animate-in fade-in slide-in-from-top-2">
-                <span className="text-[9px] text-iosGray uppercase font-black mb-2 block text-center opacity-40 tracking-widest">Ongoing Serve Record</span>
+                <span className="text-xs text-iosGray font-semibold mb-2 block text-center tracking-normal">Ongoing Serve Record</span>
                 <div className="grid grid-cols-3 gap-2">
                   {(['Wide', 'Body', 'T'] as ServePlacement[]).map(p => (
-                    <button 
-                      key={p} 
+                    <button
+                      key={p}
                       onClick={() => setPreServePlacement(preServePlacement === p ? null : p)}
                       className={`py-2 text-[11px] font-bold rounded-lg border transition-all ${
-                        preServePlacement === p 
-                          ? 'bg-primary text-white border-primary shadow-sm' 
+                        preServePlacement === p
+                          ? 'bg-primary text-white border-primary shadow-sm'
                           : 'bg-white text-primary border-primary/20'
                       }`}
                     >
@@ -798,12 +768,12 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                 {preServePlacement && (
                    <div className="grid grid-cols-3 gap-2 mt-2 animate-in fade-in slide-in-from-top-1">
                      {(['Flat', 'Slice', 'Kick'] as ServeType[]).map(t => (
-                        <button 
-                          key={t} 
+                        <button
+                          key={t}
                           onClick={() => setPreServeType(preServeType === t ? null : t)}
-                          className={`py-1.5 text-[10px] font-bold rounded-lg border transition-all ${
-                            preServeType === t 
-                              ? 'bg-primary text-white border-primary shadow-sm' 
+                          className={`py-1.5 text-xs font-bold rounded-lg border transition-all ${
+                            preServeType === t
+                              ? 'bg-primary text-white border-primary shadow-sm'
                               : 'bg-white/50 text-primary border-primary/10'
                           }`}
                         >
@@ -817,25 +787,22 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
           </div>
         )}
 
-        {/* Set Selector Filter */}
-        <div className="px-4 mb-5">
-          <SegmentedControl 
-            options={setOptions} 
-            value={selectedSet} 
-            onChange={(v: string) => setSelectedSet(v)} 
+        <div className="px-4 mb-4" ref={analysisStart}>
+          <SegmentedControl
+            ariaLabel="Filter statistics by set" options={setOptions}
+            value={selectedSet}
+            onChange={(v: string) => setSelectedSet(v)}
           />
         </div>
 
-        <div className="px-4">
+        <div className="min-h-[calc(100dvh-18rem)] px-4">
           {activeSubTab === 'Match Stats' && (
-            <Card className="divide-y divide-iosDivider/10 border-none shadow-none bg-transparent">
-              {isDoubles && (
-                <div className="grid grid-cols-[1fr_1.5fr_1fr] items-center bg-white px-4 py-3 text-center text-[10px] font-black uppercase tracking-wider text-iosGray">
-                  <span className="truncate text-primary">{teamLabel(team1Players)}</span>
-                  <span>Team comparison</span>
-                  <span className="truncate text-black">{teamLabel(team2Players)}</span>
+            <Card className="stats-table divide-y divide-iosDivider/30">
+                <div className="grid grid-cols-[1fr_1.5fr_1fr] items-center bg-white px-4 py-3 text-center text-xs font-semibold tracking-normal text-iosGray">
+                  <span className="truncate text-primary">{isDoubles ? teamLabel(team1Players) : p1.name}</span>
+                  <span>Comparison</span>
+                  <span className="truncate text-black">{isDoubles ? teamLabel(team2Players) : p2.name}</span>
                 </div>
-              )}
               <StatRow label="1st serve percentage" val1={stats.p1.firstServePercentage} val2={stats.p2.firstServePercentage} isPercentOnly />
               <StatRow label="2nd serve percentage" val1={stats.p1.secondServePercentage} val2={stats.p2.secondServePercentage} isPercentOnly />
               <StatRow label="aces" val1={stats.p1.aces} val2={stats.p2.aces} />
@@ -847,7 +814,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               <StatRow label="2nd serve points won" val1={stats.p1.secondServePointsWon} val2={stats.p2.secondServePointsWon} />
               <StatRow label="break points saved" val1={stats.p1.breakPointsSaved} val2={stats.p2.breakPointsSaved} />
               <StatRow label="total points won" val1={stats.p1.totalPointsWon} val2={stats.p2.totalPointsWon} />
-              <StatRow label="% of points won" val1={stats.p1.pointsWonPct} val2={stats.p2.pointsWonPct} isPercentOnly />
+              <StatRow label="Points won (%)" val1={stats.p1.pointsWonPct} val2={stats.p2.pointsWonPct} isPercentOnly />
               <StatRow label="0-4 touches (short rallies)" val1={stats.p1.touches04} val2={stats.p2.touches04} />
               <StatRow label="5-8 touches (medium rallies)" val1={stats.p1.touches58} val2={stats.p2.touches58} />
               <StatRow label="9+ touches (long rallies)" val1={stats.p1.touches9plus} val2={stats.p2.touches9plus} />
@@ -859,7 +826,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               {/* Overall Match Breakdown */}
               <div className="space-y-8 px-4">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase text-iosGray tracking-[0.2em]">Match Overview</span>
+                  <span className="text-xs font-semibold text-iosGray tracking-normal">Match Overview</span>
                   <span className="h-[1px] flex-1 bg-iosDivider/20"></span>
                 </div>
                 <ShotSection title="Winners" rows={calculateShotBreakdown(filteredPoints, team1Ids, team2Ids, 'Winner')} />
@@ -870,8 +837,8 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               {matchPlayers.map(player => (
                 <div key={player.id} className="space-y-8">
                   <div className="flex items-center gap-3 ml-4">
-                    <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase shadow-sm border-2 border-white">{player.name[0]}</div>
-                    <h4 className="text-[14px] uppercase font-black text-black tracking-widest">{player.name}'s Deep Analysis</h4>
+                    <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-semibold shadow-sm border-2 border-white">{player.name[0]}</div>
+                    <h4 className="text-[14px] font-semibold text-black tracking-normal">{player.name}'s Deep Analysis</h4>
                   </div>
                   <PlacementEfficiency stats={calculateDetailedShotStats(filteredPoints, player.id).placementStats} />
                   <ErrorAnatomy stats={calculateDetailedShotStats(filteredPoints, player.id).errorStats} />
@@ -897,44 +864,43 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
         </div>
       </div>
 
-      <div className="absolute bottom-0 left-0 right-0 z-50 flex justify-around border-t border-iosDivider/30 bg-white/95 px-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] backdrop-blur-md">
-        <button onClick={() => setActiveSubTab('Match Stats')} className="flex flex-col items-center gap-1.5 flex-1">
-          <i className={`fa-solid fa-chart-simple text-xl ${activeSubTab === 'Match Stats' ? 'text-primary' : 'text-iosGray/40'}`}></i>
-          <span className={`text-[8px] font-black uppercase ${activeSubTab === 'Match Stats' ? 'text-primary' : 'text-iosGray/70'}`}>Match Stats</span>
+      <nav aria-label="Match analysis" className="analysis-nav">
+        <button type="button" className="analysis-action" aria-pressed={atScore}
+          onClick={() => scrollArea.current?.scrollTo({top: 0})}>
+          <i className="fa-solid fa-table-cells-large" aria-hidden="true"/>
+          Score
         </button>
-        {config.trackServe && config.scoringType === 'Shot Stats' && (
-          <button onClick={() => setActiveSubTab('Serve Analysis')} className="flex flex-col items-center gap-1.5 flex-1">
-            <i className={`fa-solid fa-baseball text-xl ${activeSubTab === 'Serve Analysis' ? 'text-primary' : 'text-iosGray/40'}`}></i>
-            <span className={`text-[8px] font-black uppercase ${activeSubTab === 'Serve Analysis' ? 'text-primary' : 'text-iosGray/70'}`}>Serve Distribution</span>
+        {([
+          {tab: 'Match Stats', title: 'Stats', icon: 'chart-simple', visible: true},
+          {tab: 'Serve Analysis', title: 'Serves', icon: 'baseball', visible: config.trackServe && config.scoringType === 'Shot Stats'},
+          {tab: 'Shot Stats', title: 'Shots', icon: 'magnifying-glass', visible: (config.trackShotPlacement || config.trackErrorType) && config.scoringType === 'Shot Stats'},
+          {tab: 'Match Log', title: 'Log', icon: 'list-ul', visible: true},
+        ] as const).map(({tab, title, icon, visible}) => visible && (
+          <button type="button" key={tab} className="analysis-action" aria-label={tab} aria-pressed={!atScore && activeSubTab === tab}
+            onClick={() => {
+              setActiveSubTab(tab);
+              analysisStart.current?.scrollIntoView({block: 'start'});
+            }}>
+            <i className={`fa-solid fa-${icon}`} aria-hidden="true"/>
+            {title}
           </button>
-        )}
-        {(config.trackShotPlacement || config.trackErrorType) && config.scoringType === 'Shot Stats' && (
-          <button onClick={() => setActiveSubTab('Shot Stats')} className="flex flex-col items-center gap-1.5 flex-1">
-            <i className={`fa-solid fa-magnifying-glass text-xl ${activeSubTab === 'Shot Stats' ? 'text-primary' : 'text-iosGray/40'}`}></i>
-            <span className={`text-[8px] font-black uppercase ${activeSubTab === 'Shot Stats' ? 'text-primary' : 'text-iosGray/70'}`}>Shot Stats</span>
-          </button>
-        )}
-        <button onClick={() => setActiveSubTab('Match Log')} className="flex flex-col items-center gap-1.5 flex-1">
-          <i className={`fa-solid fa-list-ul text-xl ${activeSubTab === 'Match Log' ? 'text-primary' : 'text-iosGray/40'}`}></i>
-          <span className={`text-[8px] font-black uppercase ${activeSubTab === 'Match Log' ? 'text-primary' : 'text-iosGray/70'}`}>Match Log</span>
-        </button>
-      </div>
+        ))}
+      </nav>
 
       {showScoreEditor && scoreDraft && (
         <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-3 sm:items-center">
-          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="score-editor-title" className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-xl">
             <div className="flex items-start justify-between border-b border-iosDivider/30 px-5 py-4">
               <div>
-                <h2 className="text-lg font-black">Adjust Score &amp; Server</h2>
+                <h2 id="score-editor-title" className="text-lg font-bold">Adjust Score &amp; Server</h2>
                 <p className="mt-1 text-xs leading-4 text-iosGray">Recorded points stay in the statistics. This correction applies from the next point.</p>
               </div>
               <button
                 type="button"
-                aria-label="Close score editor"
                 onClick={() => { setShowScoreEditor(false); setScoreDraft(null); }}
-                className="ml-3 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-iosBg text-iosGray"
+                className="ml-3 flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-iosBg px-3 text-sm font-bold text-iosGray"
               >
-                <i className="fa-solid fa-xmark"></i>
+                <i className="fa-solid fa-xmark" aria-hidden="true"></i><span>Close</span>
               </button>
             </div>
             <div className="max-h-[65vh] overflow-y-auto px-5 py-5">
@@ -970,45 +936,50 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
       {showExportPrompt && (
         <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in" onClick={closeExportPrompt}>
-           <div className="w-full max-sm bg-white rounded-3xl p-6 shadow-2xl animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
-              <h3 className="text-xl font-black uppercase tracking-widest text-primary mb-2 text-center">Export Match</h3>
+           <div role="dialog" aria-modal="true" aria-labelledby="export-match-title" className="w-full max-w-md bg-white rounded-3xl p-6 shadow-xl animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
+              <h3 id="export-match-title" className="text-xl font-bold mb-2 text-center">Export match</h3>
               {exportError && (
                 <p role="alert" className="mb-4 rounded-xl bg-red-50 px-3 py-2 text-center text-xs font-semibold leading-4 text-red-600">
                   {exportError}
                 </p>
               )}
-              
+
               {exportStep === 'player' ? (
                 <>
-                  <p className="text-iosGray text-sm text-center mb-6 px-4 font-medium">Select the player whose statistics you want to focus on.</p>
+                  <p className="text-iosGray text-sm text-center mb-6 px-4 font-medium">Choose a player for the report.</p>
                   <div className="space-y-3">
                     {matchPlayers.map(player => (
-                      <button key={player.id} onClick={() => { setSelectedPlayerId(player.id); setExportStep('format'); }} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider">Export for {player.name}</button>
+                      <button key={player.id} onClick={() => { setSelectedPlayerId(player.id); setExportStep('format'); }} className="flex w-full items-center gap-3 p-3 bg-iosBg rounded-xl text-left font-semibold hover:bg-blue-50">
+                        <span className="initial" aria-hidden="true">{player.name[0]}</span>
+                        <span className="min-w-0 break-words flex-1">{player.name}</span>
+                        <i className="fa-solid fa-chevron-right text-xs text-iosGray" aria-hidden="true"/>
+                      </button>
                     ))}
-                    <button onClick={closeExportPrompt} className="w-full py-3 text-iosGray font-bold uppercase tracking-widest text-xs mt-2">Cancel</button>
+                    <button onClick={closeExportPrompt} className="w-full py-3 text-primary font-semibold text-base mt-2">Cancel</button>
                   </div>
                 </>
               ) : (
                 <div className="space-y-5">
+                  <p className="text-center text-sm text-iosGray break-words">{matchPlayers.find(player => player.id === selectedPlayerId)?.name}</p>
                   <div>
-                    <label className="text-[10px] font-black uppercase text-iosGray ml-1 mb-1 block">Match Round</label>
-                    <input 
-                      type="text" 
-                      value={exportRound} 
-                      onChange={e => setExportRound(e.target.value)} 
-                      placeholder="e.g. Qualifying Round 1" 
+                    <label className="text-sm font-semibold text-iosGray block">Match round
+                    <input
+                      type="text"
+                      value={exportRound}
+                      onChange={e => setExportRound(e.target.value)}
+                      placeholder="e.g. Qualifying Round 1"
                       className="w-full bg-iosBg p-3 rounded-xl border-none focus:ring-1 focus:ring-primary text-[15px] font-semibold"
-                    />
+                    /></label>
                   </div>
-                  
+
                   <div className="space-y-3">
-                    <button onClick={() => void exportMatch('pdf')} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
+                    <button onClick={() => void exportMatch('pdf')} className="w-full py-4 bg-primary text-white font-bold rounded-2xl shadow-sm active:scale-[0.98] transition-all tracking-normal flex items-center justify-center gap-2">
                       <i className="fa-solid fa-file-pdf"></i> Print / Save as PDF
                     </button>
-                    <button onClick={() => void exportMatch('doc')} className="w-full py-4 bg-green-600 text-white font-bold rounded-2xl shadow-lg active:scale-95 transition-all uppercase tracking-wider flex items-center justify-center gap-2">
+                    <button onClick={() => void exportMatch('doc')} className="w-full py-4 bg-blue-50 text-primary font-bold rounded-2xl shadow-sm active:scale-[0.98] transition-all tracking-normal flex items-center justify-center gap-2">
                       <i className="fa-solid fa-file-word"></i> Share / Download DOC
                     </button>
-                    <button onClick={() => setExportStep('player')} className="w-full py-3 text-primary font-bold uppercase tracking-widest text-xs mt-2">Back</button>
+                    <button onClick={() => setExportStep('player')} className="w-full py-3 text-primary font-semibold text-sm mt-2">Change player</button>
                   </div>
                 </div>
               )}
@@ -1018,26 +989,26 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
       {isNotesOpen && (
         <div className="fixed inset-0 z-[110] bg-black/30 backdrop-blur-[2px] flex items-end" onClick={() => setIsNotesOpen(false)}>
-          <div className="w-full bg-white rounded-t-3xl shadow-2xl p-6 pb-12 animate-in slide-in-from-bottom" onClick={e => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="match-notes-title" className="mx-auto w-full max-w-xl bg-white rounded-t-3xl shadow-xl p-5 pb-10 animate-in slide-in-from-bottom" onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-black uppercase text-primary flex items-center gap-2"><i className="fa-solid fa-note-sticky"></i> Match Notes</h3>
-              <button onClick={() => setIsNotesOpen(false)} className="bg-iosBg p-2.5 rounded-full text-iosGray"><i className="fa-solid fa-xmark text-lg"></i></button>
+              <h3 id="match-notes-title" className="text-xl font-bold text-primary flex items-center gap-2"><i className="fa-solid fa-note-sticky" aria-hidden="true"></i> Match Notes</h3>
+              <button type="button" onClick={() => setIsNotesOpen(false)} className="flex items-center gap-2 rounded-full bg-iosBg px-3 py-2.5 text-sm font-bold text-iosGray"><i className="fa-solid fa-xmark text-lg" aria-hidden="true"></i><span>Close</span></button>
             </div>
-            <textarea value={notes} onChange={(e) => { setNotes(e.target.value); onUpdateNotes?.(e.target.value); }} placeholder="Match notes..." className="w-full h-64 p-4 bg-iosBg rounded-2xl border-none focus:ring-2 focus:ring-primary/20 text-black text-[16px] resize-none font-medium" autoFocus />
-            <div className="mt-4 flex justify-end"><button onClick={() => setIsNotesOpen(false)} className="bg-primary text-white font-black uppercase px-8 py-3 rounded-xl shadow-lg">Done</button></div>
+            <textarea aria-label="Match notes" maxLength={10000} value={notes} onChange={(e) => { setNotes(e.target.value); onUpdateNotes?.(e.target.value); }} placeholder="Match notes..." className="w-full h-64 p-4 bg-iosBg rounded-2xl border-none focus:ring-2 focus:ring-primary/20 text-black text-[16px] resize-none font-medium" autoFocus />
+            <div className="mt-4 flex justify-end"><button onClick={() => setIsNotesOpen(false)} className="bg-primary text-white font-semibold px-8 py-3 rounded-xl shadow-sm">Done</button></div>
           </div>
         </div>
       )}
 
       {pointModal.show && (
-        <div className="fixed inset-0 bg-white z-[100] flex flex-col animate-in fade-in slide-in-from-bottom-5">
-          <div className="flex-1 overflow-y-auto px-6 pt-20 pb-40">
+        <div role="dialog" aria-modal="true" aria-label="Record point details" className="point-sheet fixed inset-0 bg-white z-[100] flex flex-col animate-in fade-in slide-in-from-bottom-5">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-8 pb-40">
             {config.trackServe && config.scoringType === 'Shot Stats' && (
               <div className="mb-6 animate-in slide-in-from-bottom-2">
-                <h3 className="text-[12px] text-center font-bold text-iosGray mb-3 uppercase tracking-widest">Optional: Serve Analysis</h3>
+                <h3 className="text-[12px] text-center font-bold text-iosGray mb-3 tracking-normal">Optional: Serve Analysis</h3>
                 <div className="space-y-4">
                   <div>
-                    <span className="text-[10px] text-iosGray uppercase font-black mb-2 block text-center opacity-40">Placement</span>
+                    <span className="text-xs text-iosGray font-semibold mb-2 block text-center">Placement</span>
                     <div className="grid grid-cols-3 gap-3">
                       <BlueBtn label="Wide" active={servePlacement === 'Wide'} onClick={() => setServePlacement(servePlacement === 'Wide' ? null : 'Wide')} className="py-2.5 text-[12px]" />
                       <BlueBtn label="Body" active={servePlacement === 'Body'} onClick={() => setServePlacement(servePlacement === 'Body' ? null : 'Body')} className="py-2.5 text-[12px]" />
@@ -1046,7 +1017,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
                   </div>
                   {servePlacement && (
                     <div className="animate-in fade-in slide-in-from-top-2">
-                      <span className="text-[10px] text-iosGray uppercase font-black mb-2 block text-center opacity-40">Type</span>
+                      <span className="text-xs text-iosGray font-semibold mb-2 block text-center">Type</span>
                       <div className="grid grid-cols-3 gap-3">
                         <BlueBtn label="Flat" active={serveType === 'Flat'} onClick={() => setServeType(serveType === 'Flat' ? null : 'Flat')} className="py-2.5 text-[12px]" />
                         <BlueBtn label="Slice" active={serveType === 'Slice'} onClick={() => setServeType(serveType === 'Slice' ? null : 'Slice')} className="py-2.5 text-[12px]" />
@@ -1058,12 +1029,12 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
               </div>
             )}
 
-            <h2 className="text-[18px] text-center font-bold mb-8 uppercase tracking-tight">
+            <h2 className="text-[18px] text-center font-bold mb-8 tracking-tight">
               {isDoubles ? `Point for ${pointWinningTeamLabel}` : `Outcome for ${pointWinner?.name || 'player'}`}
             </h2>
             {isDoubles && (
               <div className="mb-7">
-                <h3 className="text-[12px] text-center font-bold text-black mb-3 uppercase">Player credited with the point</h3>
+                <h3 className="text-[12px] text-center font-bold text-black mb-3">Player credited with the point</h3>
                 <div className="grid grid-cols-2 gap-3">
                   {pointWinningPlayers.map(player => (
                     <BlueBtn
@@ -1089,7 +1060,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
             {isDoubles && isError && (
               <div className="mt-7">
-                <h3 className="text-[12px] text-center font-bold text-black mb-3 uppercase">Player who made the error</h3>
+                <h3 className="text-[12px] text-center font-bold text-black mb-3">Player who made the error</h3>
                 <div className="grid grid-cols-2 gap-3">
                   {pointLosingPlayers.map(player => (
                     <BlueBtn
@@ -1108,11 +1079,11 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
             {step1Outcome && needsSide && (
               <div className="animate-in slide-in-from-bottom-2">
                 <div className="text-center mt-8 mb-2">
-                  <span className="text-[9px] font-black uppercase text-primary tracking-[0.2em] opacity-80">
+                  <span className="text-xs font-semibold text-primary tracking-normal opacity-80">
                     {(outcome === 'Unforced Error' || outcome === 'Forced Error') ? "Tracking Loser's Mistake" : "Tracking Winner's Shot"}
                   </span>
                 </div>
-                <h3 className="text-[12px] text-center font-bold text-black mb-4 uppercase">Side</h3>
+                <h3 className="text-[12px] text-center font-bold text-black mb-4">Side</h3>
                 <div className="grid grid-cols-2 gap-3">
                   <BlueBtn label="Forehand" active={shotSide === 'Forehand'} onClick={() => setShotSide('Forehand')} />
                   <BlueBtn label="Backhand" active={shotSide === 'Backhand'} onClick={() => setShotSide('Backhand')} />
@@ -1122,7 +1093,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
             {step2Side && (
               <div className="animate-in slide-in-from-bottom-2">
-                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4 uppercase">Shot Kind</h3>
+                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4">Shot Kind</h3>
                 <div className="grid grid-cols-3 gap-2">
                   {(['Regular', 'Return', 'Inside-In', 'Inside-Out', 'Passing', 'Approach', 'Slice', 'Volley', 'Drop Shot', 'Lob', 'Overhead'] as ShotKind[]).map(k => (
                     <BlueBtn key={k} label={k} active={shotKind === k} onClick={() => setShotKind(k)} className="text-[12px] py-2" />
@@ -1133,7 +1104,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
             {(outcome === 'Winner' || isError) && step2Side && config.trackShotPlacement && (
               <div className="animate-in slide-in-from-bottom-2">
-                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4 uppercase">
+                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4">
                   {(outcome === 'Unforced Error' || outcome === 'Forced Error') ? "Error Placement" : "Winner's Placement"}
                 </h3>
                 <div className="grid grid-cols-3 gap-2">
@@ -1146,7 +1117,7 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
             {(isError && step2Side || isDoubleFault) && config.trackErrorType && (
                <div className="animate-in slide-in-from-bottom-2">
-                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4 uppercase">Error Type</h3>
+                <h3 className="text-[12px] text-center font-bold text-black mt-8 mb-4">Error Type</h3>
                 <div className="grid grid-cols-3 gap-2">
                   <BlueBtn label="Net" active={errorType === 'Net'} onClick={() => setErrorType('Net')} />
                   <BlueBtn label="Long" active={errorType === 'Long'} onClick={() => setErrorType('Long')} />
@@ -1157,12 +1128,12 @@ const ActiveMatchView: React.FC<ActiveMatchViewProps> = ({
 
             <div className="mt-12 px-2">
               <div className="flex items-center justify-between mb-4"><span className="text-[15px] font-bold">Rally Length:</span><span className="text-xl font-bold text-primary">{rallyLength}</span></div>
-              <input type="range" min="0" max="30" value={rallyLength} onChange={e => setRallyLength(parseInt(e.target.value))} className="w-full accent-primary h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
+              <input aria-label="Rally length" type="range" min="0" max="30" value={rallyLength} onChange={e => setRallyLength(parseInt(e.target.value))} className="w-full accent-primary h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
             </div>
           </div>
           <div className="bg-white/95 backdrop-blur-md p-6 border-t border-iosDivider flex gap-4 sticky bottom-0 z-50">
-            <button onClick={resetModalState} className="flex-1 py-4.5 bg-[#FF3B30] text-white font-bold rounded-2xl text-lg uppercase">Cancel</button>
-            <button onClick={handleSavePoint} className="flex-1 py-4.5 bg-primary text-white font-bold rounded-2xl text-lg uppercase">Save Point</button>
+            <button onClick={resetModalState} className="flex-1 py-4.5 bg-[#FF3B30] text-white font-bold rounded-2xl text-lg">Cancel</button>
+            <button onClick={handleSavePoint} className="flex-1 py-4.5 bg-primary text-white font-bold rounded-2xl text-lg">Save Point</button>
           </div>
         </div>
       )}
@@ -1180,22 +1151,22 @@ const StatRow: React.FC<{ label: string; val1: any; val2: any; isPercentOnly?: b
     if (typeof val === 'number' && isPercentOnly) return <span className="text-[13px] font-bold text-black">{val.toFixed(1)}%</span>;
     return <span className="text-[14px] font-bold text-black">{val}</span>;
   };
-  return <div className="flex justify-between items-center px-4 py-4 border-b border-iosDivider/10 bg-white">
+  return <div className="flex justify-between items-center px-3 py-3 bg-white tabular-nums">
     <div className="flex-1 flex justify-start">{renderValue(val1)}</div>
-    <span className="text-[12px] text-iosGray font-semibold flex-[1.5] text-center uppercase tracking-tight px-2 leading-tight">{label}</span>
+    <span className="text-[13px] text-iosGray font-medium flex-[1.5] text-center first-letter:uppercase px-1 leading-tight">{label}</span>
     <div className="flex-1 flex justify-end">{renderValue(val2)}</div>
   </div>;
 };
 
 const ShotSection: React.FC<{ title: string; rows: any[] }> = ({ title, rows }) => (
   <section className="mb-4">
-    <h4 className="text-[10px] uppercase font-bold text-iosGray mb-2 ml-4 tracking-widest">{title}</h4>
+    <h4 className="text-xs font-bold text-iosGray mb-2 ml-4 tracking-normal">{title}</h4>
     <Card className="divide-y divide-iosDivider/10 bg-white shadow-none border-t border-b border-iosDivider/30 rounded-none">
       {rows.map((row, i) => (
         <div key={i} className={`flex justify-between items-center px-4 py-3.5 ${row.label === 'Total' ? 'bg-iosBg/40' : ''}`}>
-          <span className={`text-[13px] w-12 text-left tabular-nums ${row.label === 'Total' ? 'font-black' : 'font-medium'}`}>{row.p1}</span>
-          <span className={`text-[12px] flex-1 text-center ${row.label === 'Total' ? 'font-black uppercase tracking-widest' : 'text-black font-medium'}`}>{row.label}</span>
-          <span className={`text-[13px] w-12 text-right tabular-nums ${row.label === 'Total' ? 'font-black' : 'font-medium'}`}>{row.p2}</span>
+          <span className={`text-[13px] w-12 text-left tabular-nums ${row.label === 'Total' ? 'font-semibold' : 'font-medium'}`}>{row.p1}</span>
+          <span className={`text-[12px] flex-1 text-center ${row.label === 'Total' ? 'font-semibold tracking-normal' : 'text-black font-medium'}`}>{row.label}</span>
+          <span className={`text-[13px] w-12 text-right tabular-nums ${row.label === 'Total' ? 'font-semibold' : 'font-medium'}`}>{row.p2}</span>
         </div>
       ))}
     </Card>
@@ -1205,7 +1176,7 @@ const ShotSection: React.FC<{ title: string; rows: any[] }> = ({ title, rows }) 
 const ServePlacementGrid: React.FC<{ player: Player; stats: any }> = ({ player, stats }) => {
   const placements: ServePlacement[] = ['Wide', 'Body', 'T'];
   const courts: CourtSide[] = ['Deuce', 'Ad'];
-  
+
   // Find total aces and max ace count for distribution analysis
   let totalPlayerAces = 0;
   let maxAces = 0;
@@ -1216,19 +1187,19 @@ const ServePlacementGrid: React.FC<{ player: Player; stats: any }> = ({ player, 
       if (s.aces > maxAces) maxAces = s.aces;
     });
   });
-  
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3 ml-4">
-        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-black uppercase shadow-sm border-2 border-white">{player.name[0]}</div>
-        <h4 className="text-[14px] uppercase font-black text-black tracking-widest">{player.name}'s Serve Placement</h4>
+        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-semibold shadow-sm border-2 border-white">{player.name[0]}</div>
+        <h4 className="text-[14px] font-semibold text-black tracking-normal">{player.name}'s Serve Placement</h4>
       </div>
-      
+
       {courts.map(court => (
         <div key={court} className="space-y-3">
           <div className="flex items-center gap-2 px-4">
             <span className="h-[1px] flex-1 bg-iosDivider/20"></span>
-            <span className="text-[10px] font-black uppercase text-iosGray tracking-[0.2em]">{court} Court</span>
+            <span className="text-xs font-semibold text-iosGray tracking-normal">{court} Court</span>
             <span className="h-[1px] flex-1 bg-iosDivider/20"></span>
           </div>
           <div className="grid grid-cols-3 gap-3 px-2">
@@ -1240,31 +1211,31 @@ const ServePlacementGrid: React.FC<{ player: Player; stats: any }> = ({ player, 
               const isHighSuccess = Number(winPct) >= 70 && s.total > 0;
               const isAceHotspot = s.aces > 0 && s.aces === maxAces;
               const isHighAceDist = Number(acePct) >= 40 && totalPlayerAces >= 3;
-              
+
               return (
                 <Card key={`${court}-${p}`} className={`p-4 border-none shadow-sm flex flex-col items-center justify-center text-center transition-all ${isAceHotspot ? 'ring-2 ring-yellow-400 bg-yellow-50/30' : isHighSuccess ? 'ring-2 ring-primary bg-primary/5' : 'bg-white'}`}>
-                  <span className="text-[10px] font-black uppercase text-iosGray mb-2 tracking-widest">{p}</span>
+                  <span className="text-xs font-semibold text-iosGray mb-2 tracking-normal">{p}</span>
                   <div className="grid grid-cols-2 gap-3 w-full mb-2">
                     <div className="flex flex-col items-center border-r border-iosDivider/20">
-                      <span className={`text-xl font-black tabular-nums leading-none ${isHighSuccess ? 'text-primary' : 'text-black'}`}>{winPct}%</span>
-                      <span className="text-[7px] font-bold text-iosGray uppercase opacity-50 mt-1">Win Rate</span>
+                      <span className={`text-xl font-semibold tabular-nums leading-none ${isHighSuccess ? 'text-primary' : 'text-black'}`}>{winPct}%</span>
+                      <span className="text-xs font-bold text-iosGray opacity-50 mt-1">Win Rate</span>
                     </div>
                     <div className="flex flex-col items-center">
-                      <span className={`text-xl font-black tabular-nums leading-none ${isHighAceDist || isAceHotspot ? 'text-yellow-600' : 'text-black'}`}>{acePct}%</span>
-                      <span className="text-[7px] font-bold text-iosGray uppercase opacity-50 mt-1">Ace Dist.</span>
+                      <span className={`text-xl font-semibold tabular-nums leading-none ${isHighAceDist || isAceHotspot ? 'text-yellow-600' : 'text-black'}`}>{acePct}%</span>
+                      <span className="text-xs font-bold text-iosGray opacity-50 mt-1">Ace Dist.</span>
                     </div>
                   </div>
-                  <div className="text-[9px] font-bold text-iosGray opacity-60">
+                  <div className="text-xs font-bold text-iosGray opacity-60">
                     <span className="text-black">{s.aces} <span className="opacity-40">Aces</span></span> • {s.total} <span className="opacity-40">pts</span>
                   </div>
                   <div className="h-4 flex items-center justify-center mt-2">
                     {isAceHotspot && (
-                       <div className="bg-yellow-400 text-black text-[6px] font-black py-0.5 px-2 rounded-full uppercase tracking-tighter shadow-sm flex items-center gap-1">
+                       <div className="bg-yellow-400 text-black text-xs font-semibold py-0.5 px-2 rounded-full tracking-tighter shadow-sm flex items-center gap-1">
                          <i className="fa-solid fa-fire text-[5px]"></i> Ace Hotspot
                        </div>
                     )}
                     {!isAceHotspot && isHighSuccess && (
-                       <div className="bg-primary text-white text-[6px] font-bold py-0.5 px-1.5 rounded-full uppercase tracking-tighter">Effective</div>
+                       <div className="bg-primary text-white text-xs font-bold py-0.5 px-1.5 rounded-full tracking-tighter">Effective</div>
                     )}
                   </div>
                 </Card>
@@ -1279,11 +1250,11 @@ const ServePlacementGrid: React.FC<{ player: Player; stats: any }> = ({ player, 
 
 const PlacementEfficiency: React.FC<{ stats: Record<ShotLocation, { winners: number; total: number }> }> = ({ stats }) => {
   const locations: ShotLocation[] = ['Cross Court', 'Middle', 'Down the Line'];
-  
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 px-4">
-        <span className="text-[10px] font-black uppercase text-iosGray tracking-[0.2em]">Shot Placement</span>
+        <span className="text-xs font-semibold text-iosGray tracking-normal">Shot Placement</span>
         <span className="h-[1px] flex-1 bg-iosDivider/20"></span>
       </div>
       <div className="grid grid-cols-3 gap-3 px-2">
@@ -1294,16 +1265,16 @@ const PlacementEfficiency: React.FC<{ stats: Record<ShotLocation, { winners: num
 
           return (
             <Card key={loc} className={`p-4 border-none shadow-sm flex flex-col items-center justify-center text-center ${isHighSuccess ? 'ring-2 ring-primary bg-primary/5' : 'bg-white'}`}>
-              <span className="text-[9px] font-black uppercase text-iosGray mb-1 tracking-tighter h-6 flex items-center">{loc}</span>
+              <span className="text-xs font-semibold text-iosGray mb-1 tracking-tighter h-6 flex items-center">{loc}</span>
               <div className="flex flex-col items-center mb-1">
-                <span className={`text-xl font-black ${isHighSuccess ? 'text-primary' : 'text-black'}`}>{winPct}%</span>
-                <span className="text-[8px] font-bold text-iosGray uppercase opacity-40">Win Rate</span>
+                <span className={`text-xl font-semibold ${isHighSuccess ? 'text-primary' : 'text-black'}`}>{winPct}%</span>
+                <span className="text-xs font-bold text-iosGray opacity-40">Win Rate</span>
               </div>
-              <div className="text-[10px] font-bold text-iosGray opacity-60">
-                {s.winners} / {s.total} <span className="text-[8px] uppercase">pts</span>
+              <div className="text-xs font-bold text-iosGray opacity-60">
+                {s.winners} / {s.total} <span className="text-xs">pts</span>
               </div>
               {isHighSuccess && (
-                <div className="mt-2 bg-primary text-white text-[6px] font-bold py-0.5 px-1.5 rounded-full uppercase tracking-tighter">Effective</div>
+                <div className="mt-2 bg-primary text-white text-xs font-bold py-0.5 px-1.5 rounded-full tracking-tighter">Effective</div>
               )}
             </Card>
           );
@@ -1316,11 +1287,11 @@ const PlacementEfficiency: React.FC<{ stats: Record<ShotLocation, { winners: num
 const ErrorAnatomy: React.FC<{ stats: Record<ErrorType, number> }> = ({ stats }) => {
   const errors: ErrorType[] = ['Net', 'Long', 'Wide'];
   const total = (Object.values(stats) as number[]).reduce((a, b) => a + b, 0);
-  
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 px-4">
-        <span className="text-[10px] font-black uppercase text-[#FF3B30] tracking-[0.2em]">Error Breakdown</span>
+        <span className="text-xs font-semibold text-[#FF3B30] tracking-normal">Error Breakdown</span>
         <span className="h-[1px] flex-1 bg-[#FF3B30]/10"></span>
       </div>
       <div className="px-4">
@@ -1340,8 +1311,8 @@ const ErrorAnatomy: React.FC<{ stats: Record<ErrorType, number> }> = ({ stats })
               const colorText = err === 'Net' ? 'text-[#FF3B30]' : err === 'Long' ? 'text-[#FF9500]' : 'text-[#5856D6]';
               return (
                 <div key={err} className="flex flex-col items-center">
-                  <span className={`text-[12px] font-black ${colorText}`}>{pct}%</span>
-                  <span className="text-[8px] font-bold text-iosGray uppercase opacity-40">{err}</span>
+                  <span className={`text-[12px] font-semibold ${colorText}`}>{pct}%</span>
+                  <span className="text-xs font-bold text-iosGray opacity-40">{err}</span>
                 </div>
               );
             })}
@@ -1354,24 +1325,24 @@ const ErrorAnatomy: React.FC<{ stats: Record<ErrorType, number> }> = ({ stats })
 
 const ServeTypeGrid: React.FC<{ player: Player; stats: any }> = ({ player, stats }) => {
   const types: ServeType[] = ['Flat', 'Slice', 'Kick'];
-  
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 px-4">
-        <span className="text-[10px] font-black uppercase text-primary tracking-[0.2em]">Serve Type Breakdown</span>
+        <span className="text-xs font-semibold text-primary tracking-normal">Serve Type Breakdown</span>
         <span className="h-[1px] flex-1 bg-primary/10"></span>
       </div>
       <div className="grid grid-cols-3 gap-3 px-2">
         {types.map(t => {
           const s = stats[t] || { total: 0, won: 0, aces: 0 };
           const winPct = s.total > 0 ? (s.won / s.total * 100).toFixed(0) : '0';
-          
+
           return (
             <div key={t} className="bg-white p-3 rounded-xl shadow-sm border border-iosDivider/5 flex flex-col items-center">
-              <span className="text-[9px] font-bold text-iosGray uppercase mb-1">{t}</span>
-              <span className="text-xl font-black text-black">{winPct}%</span>
-              <span className="text-[8px] font-bold text-iosGray uppercase opacity-40 mb-2">Win Rate</span>
-              <div className="flex justify-between w-full text-[9px] font-bold px-1 border-t border-iosDivider/10 pt-1.5 mt-auto">
+              <span className="text-xs font-bold text-iosGray mb-1">{t}</span>
+              <span className="text-xl font-semibold text-black">{winPct}%</span>
+              <span className="text-xs font-bold text-iosGray opacity-40 mb-2">Win Rate</span>
+              <div className="flex justify-between w-full text-xs font-bold px-1 border-t border-iosDivider/10 pt-1.5 mt-auto">
                 <span className="text-primary">{s.won}W</span>
                 <span className="text-iosGray">{s.total}T</span>
               </div>

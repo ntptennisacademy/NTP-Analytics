@@ -52,26 +52,25 @@ export const PwaInstallPrompt: React.FC<PwaInstallPromptProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="pwa-install-title"
-        className="w-full max-w-md overflow-hidden rounded-[28px] bg-white shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-[28px] bg-white shadow-xl"
       >
-        <div className="bg-gradient-to-br from-blue-700 to-blue-500 px-6 pb-7 pt-6 text-white">
+        <div className="px-6 pt-6 text-slate-900">
           <div className="mb-5 flex items-start justify-between gap-4">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-primary">
               <i className="fa-solid fa-arrow-down-to-bracket text-2xl" aria-hidden="true" />
             </div>
             <button
               type="button"
               onClick={onDismiss}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-              aria-label="Close install prompt"
+              className="flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-iosBg px-3 text-sm font-semibold text-primary"
             >
-              <i className="fa-solid fa-xmark" aria-hidden="true" />
+              <i className="fa-solid fa-xmark" aria-hidden="true" /><span>Close</span>
             </button>
           </div>
-          <h2 id="pwa-install-title" className="text-2xl font-black tracking-tight">
+          <h2 id="pwa-install-title" className="text-2xl font-bold tracking-tight">
             Add NTP Analytics to your Home Screen
           </h2>
-          <p className="mt-2 text-sm font-medium leading-6 text-blue-50">
+          <p className="mt-2 text-sm font-medium leading-6 text-iosGray">
             Open it faster in a full-screen app experience, without searching for the website each time.
           </p>
         </div>
@@ -85,7 +84,7 @@ export const PwaInstallPrompt: React.FC<PwaInstallPromptProps> = ({
             <ol className="space-y-4">
               {instructions[platform].map((instruction, index) => (
                 <li key={instruction} className="flex gap-3 text-sm leading-6 text-slate-700">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-black text-blue-700">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-700">
                     {index + 1}
                   </span>
                   <span>{instruction}</span>
@@ -95,7 +94,7 @@ export const PwaInstallPrompt: React.FC<PwaInstallPromptProps> = ({
           )}
 
           {!canInstallNatively && platform === 'android' && (
-            <p className="mt-4 text-xs leading-5 text-slate-400">
+            <p className="mt-4 text-xs leading-5 text-iosGray">
               Menu wording varies between Chrome, Samsung Internet, Huawei Browser, Mi Browser and other Android browsers.
             </p>
           )}
@@ -106,7 +105,7 @@ export const PwaInstallPrompt: React.FC<PwaInstallPromptProps> = ({
                 type="button"
                 onClick={onInstall}
                 disabled={installing}
-                className="min-h-12 flex-1 rounded-xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                className="min-h-12 flex-1 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
               >
                 {installing ? 'Opening install…' : 'Install app'}
               </button>
@@ -114,7 +113,7 @@ export const PwaInstallPrompt: React.FC<PwaInstallPromptProps> = ({
               <button
                 type="button"
                 onClick={onDismiss}
-                className="min-h-12 flex-1 rounded-xl bg-blue-600 px-5 py-3 text-sm font-black text-white transition hover:bg-blue-700"
+                className="min-h-12 flex-1 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
               >
                 Got it
               </button>

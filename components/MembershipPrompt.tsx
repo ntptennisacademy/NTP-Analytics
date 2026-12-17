@@ -23,21 +23,21 @@ const MembershipPrompt: React.FC<MembershipPromptProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="member-prompt-title"
-      className="w-full rounded-t-[30px] bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-[30px]"
+      className="w-full rounded-t-[30px] bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-md sm:rounded-[30px]"
       onClick={event => event.stopPropagation()}
     >
       <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-xl text-primary">
         <i className={`fa-solid ${icon}`} aria-hidden="true" />
       </div>
-      <p className="text-center text-[10px] font-black uppercase tracking-[0.2em] text-primary">Member feature</p>
-      <h2 id="member-prompt-title" className="mt-2 text-center text-2xl font-black text-[#17395C]">{title}</h2>
+      <p className="text-center text-xs font-semibold tracking-normal text-primary">Member feature</p>
+      <h2 id="member-prompt-title" className="mt-2 text-center text-2xl font-bold text-[#17395C]">{title}</h2>
       <p className="mx-auto mt-3 max-w-sm text-center text-sm leading-6 text-iosGray">{description}</p>
       <button type="button" onClick={onViewMembership}
-        className="mt-6 w-full rounded-2xl bg-primary py-4 text-sm font-black text-white shadow-lg active:scale-[0.98]">
+        className="mt-6 w-full rounded-2xl bg-primary py-4 text-sm font-semibold text-white shadow-sm active:scale-[0.98]">
         View membership
       </button>
       <button type="button" onClick={onClose}
-        className="mt-2 w-full py-3 text-xs font-black uppercase tracking-widest text-iosGray">
+        className="mt-2 w-full py-3 text-xs font-semibold tracking-normal text-iosGray">
         Not now
       </button>
     </section>

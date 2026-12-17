@@ -71,15 +71,15 @@ const MatchLog: React.FC<MatchLogProps> = ({ points, players, score }) => {
 
         return (
           <section key={set.number} className="space-y-3" aria-label={`Set ${set.number}`}>
-            <div className="flex items-center justify-between rounded-2xl bg-primary px-4 py-3 text-white shadow-sm">
+            <div className="flex items-center justify-between px-1 py-1 text-slate-900">
               <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/65">
+                <p className="text-xs font-semibold tracking-normal text-iosGray">
                   {completedScore ? 'Completed set' : 'Current set'}
                 </p>
-                <h3 className="mt-0.5 text-base font-black">Set {set.number}</h3>
+                <h3 className="mt-0.5 text-base font-bold">Set {set.number}</h3>
               </div>
-              <div className="rounded-xl bg-white/15 px-4 py-1.5 text-2xl font-black tabular-nums" aria-label={`Set score ${setScore.p1} to ${setScore.p2}`}>
-                {setScore.p1}<span className="mx-2 text-white/45">–</span>{setScore.p2}
+              <div className="rounded-xl bg-blue-50 text-primary px-4 py-1.5 text-2xl font-semibold tabular-nums" aria-label={`Set score ${setScore.p1} to ${setScore.p2}`}>
+                {setScore.p1}<span className="mx-2 text-primary/60">–</span>{setScore.p2}
               </div>
             </div>
 
@@ -88,22 +88,22 @@ const MatchLog: React.FC<MatchLogProps> = ({ points, players, score }) => {
                 <article key={game.key} className="overflow-hidden rounded-2xl border border-iosDivider/30 bg-white shadow-sm">
                   <header className="flex items-center justify-between border-b border-iosDivider/20 bg-[#F7F9FC] px-4 py-3">
                     <div>
-                      <p className="text-[10px] font-black uppercase tracking-[0.16em] text-primary">Game {game.number}</p>
+                      <p className="text-xs font-semibold tracking-[0.16em] text-primary">Game {game.number}</p>
                       <p className="mt-0.5 text-[11px] font-semibold text-iosGray">Set score before game</p>
                     </div>
-                    <div className="rounded-lg border border-primary/10 bg-white px-3 py-1 text-base font-black text-black tabular-nums">
+                    <div className="rounded-lg border border-primary/10 bg-white px-3 py-1 text-base font-semibold text-black tabular-nums">
                       {game.p1GamesBefore}<span className="mx-1.5 text-iosGray/40">–</span>{game.p2GamesBefore}
                     </div>
                   </header>
 
                   <div className="divide-y divide-iosDivider/10">
                     {game.points.slice().reverse().map((point, pointIndex) => (
-                      <div key={`${game.key}:${game.points.length - pointIndex}`} className="grid grid-cols-[42px_1fr_42px] items-center gap-2 px-4 py-3.5">
-                        <div className="text-left text-[13px] font-black text-primary tabular-nums">{point.scoreAtStart.p1Points}</div>
-                        <div className="text-center text-[12px] font-medium leading-5 text-black/75">
+                      <div key={`${game.key}:${game.points.length - pointIndex}`} className="grid grid-cols-[42px_minmax(0,1fr)_42px] items-center gap-2 px-4 py-3.5">
+                        <div className="text-left text-[13px] font-semibold text-primary tabular-nums">{point.scoreAtStart.p1Points}</div>
+                        <div className="text-center break-words text-sm font-medium leading-5 text-slate-700">
                           {getPointDescription(point, players)}
                         </div>
-                        <div className="text-right text-[13px] font-black text-black tabular-nums">{point.scoreAtStart.p2Points}</div>
+                        <div className="text-right text-[13px] font-semibold text-black tabular-nums">{point.scoreAtStart.p2Points}</div>
                       </div>
                     ))}
                   </div>

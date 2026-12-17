@@ -1,5 +1,5 @@
--- NTP Analytics tables in the Tactical Drillboard Supabase project.
--- No existing Tactical Drillboard object is altered.
+-- NTP Analytics application tables.
+-- Existing objects outside the analytics namespace are not altered.
 
 create table public.analytics_memberships (
   user_id uuid primary key references auth.users(id) on delete cascade,
